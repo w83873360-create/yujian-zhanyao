@@ -1,0 +1,15 @@
+{
+  "description": "御剑斩妖 - Roguelike 割草小游戏",
+  "miniprogramRoot": "",
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "yujian-zhanyao",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": false
+  },
+  "condition": {}
+}
