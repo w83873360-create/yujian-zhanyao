@@ -282,9 +282,46 @@ function buildSprites() {
   SPR.ingot = mk(32, drawIngot); SPR.peach = mk(36, drawPeach); SPR.chest = mk(52, drawChest); SPR.magnet = mk(36, drawMagnet);
 }
 let groundC = null;
+function tileLayer(g, S, pal) {
+  const A = (a) => pal.lt.replace(/[\d.]+\)$/, a + ')'), st = pal.style;
+  const wrap = (fn) => { for (let dx = -S; dx <= S; dx += S) for (let dy = -S; dy <= S; dy += S) { g.save(); g.translate(dx, dy); fn(); g.restore(); } };
+  if (st === 'brick') {
+    const bh = 32, bw = 64;
+    for (let r = 0; r < S / bh; r++) for (let c = 0; c < S / bw; c++) {
+      const x = c * bw + (r % 2 ? bw / 2 : 0), y = r * bh, v = rnd(0.1, 0.3);
+      wrap(() => { rr(g, x + 1.5, y + 1.5, bw - 3, bh - 3, 3); g.fillStyle = A(v.toFixed(2)); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 2; g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x + 5, y + 3); g.lineTo(x + bw - 8, y + 3); g.stroke(); });
+    }
+  } else if (st === 'plank') {
+    const pw = 32;
+    for (let c = 0; c < S / pw; c++) {
+      let y = -rnd(0, 120);
+      while (y < S) { const h = rnd(90, 200), x = c * pw, v = rnd(0.1, 0.3), yy = y;
+        wrap(() => { rr(g, x + 1, yy + 1, pw - 2, h - 2, 2); g.fillStyle = A(v.toFixed(2)); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 2; g.stroke();
+          g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1; for (let k = 0; k < 3; k++) { const gx = x + rnd(6, pw - 6); g.beginPath(); g.moveTo(gx, yy + 4); g.lineTo(gx + rnd(-3, 3), yy + h - 4); g.stroke(); } });
+        y += h; }
+    }
+  } else if (st === 'cobble') {
+    const C = 48, n = Math.floor(S / C);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const x = (i + 0.5) * S / n + rnd(-4, 4), y = (j + 0.5) * S / n + rnd(-4, 4), rx = rnd(17, 22), ry = rnd(15, 20), v = rnd(0.1, 0.3);
+      wrap(() => { ell(g, x, y, rx, ry); g.fillStyle = grad(g, 0, y - ry, 0, y + ry, [[0, A((v + 0.12).toFixed(2))], [1, A(v.toFixed(2))]]); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 2; g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,0.1)'; g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, rx * 0.6, Math.PI * 1.1, Math.PI * 1.7); g.stroke(); });
+    }
+  } else if (st === 'crack') {
+    for (let i = 0; i < 14; i++) {
+      let x = Math.random() * S, y = Math.random() * S, a = rnd(0, TAU); const pts = [[x, y]];
+      for (let k = 0; k < 9; k++) { a += rnd(-0.7, 0.7); x += Math.cos(a) * rnd(18, 40); y += Math.sin(a) * rnd(18, 40); pts.push([x, y]); }
+      wrap(() => { for (const [col, lw] of [['rgba(0,0,0,0.6)', 7], [pal.glow || 'rgba(255,90,40,0.7)', 3], ['rgba(255,240,200,0.5)', 1]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); pts.forEach((p, q) => q ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); } });
+    }
+  } else if (st === 'meadow') {
+    for (let i = 0; i < 160; i++) { const x = Math.random() * S, y = Math.random() * S; wrap(() => { g.strokeStyle = pal.grass; g.lineWidth = 1.3; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 4, y - 9); g.moveTo(x, y); g.lineTo(x + 1, y - 11); g.moveTo(x, y); g.lineTo(x + 4, y - 8); g.stroke(); }); }
+    for (let i = 0; i < 30; i++) { const x = Math.random() * S, y = Math.random() * S, r = rnd(14, 34); wrap(() => { g.fillStyle = rgrad(g, x, y, 0, r, [[0, A('0.22')], [1, 'rgba(0,0,0,0)']]); g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }); }
+  } else stoneLayer(g, S, pal);
+}
 function buildGround(pal) {
   const S = 512, gc = makeCanvas(S, S), g = gc.getContext('2d'); g.lineCap = 'round';
-  g.fillStyle = pal.base; g.fillRect(0, 0, S, S); stoneLayer(g, S, pal);
+  g.fillStyle = pal.base; g.fillRect(0, 0, S, S); tileLayer(g, S, pal);
   const wrap = (fn) => { for (let dx = -S; dx <= S; dx += S) for (let dy = -S; dy <= S; dy += S) { g.save(); g.translate(dx, dy); fn(); g.restore(); } };
   for (let i = 0; i < 44; i++) {
     const x = Math.random() * S, y = Math.random() * S, r = rnd(40, 120), lt = Math.random() < 0.5;
@@ -306,9 +343,16 @@ const MAPS = [
   { name: '幽冥鬼域', hp: 1.25, coin: 1.3, need: '通关「竹林古道」解锁', ok: () => save.mapWins[0], bosses: ['bossW', 'bossZ', 'bossF', 'bossN'], pal: { base: '#1a1424', lt: 'rgba(130,70,150,0.22)', dk: 'rgba(6,2,10,0.34)', cloud: 'rgba(190,120,230,0.09)', grass: 'rgba(180,90,210,0.38)', flower: 'rgba(255,50,60,0.6)' } },
   { name: '雪域寒潭', hp: 1.5, coin: 1.6, need: '通关「幽冥鬼域」解锁', ok: () => save.mapWins[1], bosses: ['bossF', 'bossW', 'bossT', 'bossD'], pal: { base: '#1c2a33', lt: 'rgba(190,225,245,0.2)', dk: 'rgba(4,12,18,0.3)', cloud: 'rgba(200,230,255,0.1)', grass: 'rgba(210,240,255,0.42)', flower: 'rgba(255,255,255,0.65)' } },
 ];
-const GROUNDS = [];
-function groundOf(i) { return GROUNDS[i] || (GROUNDS[i] = buildGround(MAPS[i].pal)); }
-buildSprites(); groundC = groundOf(0);
+(function () {
+  const V = (p, o) => Object.assign({}, p, o), P0 = MAPS[0].pal, P1 = MAPS[1].pal, P2 = MAPS[2].pal;
+  MAPS[0].grounds = [P0, V(P0, { style: 'brick', base: '#1b2622', lt: 'rgba(130,160,140,0.22)' }), V(P0, { style: 'meadow', base: '#183423', lt: 'rgba(110,170,100,0.24)' }), V(P0, { style: 'plank', base: '#241a14', lt: 'rgba(180,125,70,0.24)' }), V(P0, { style: 'cobble', base: '#1c2620', lt: 'rgba(120,150,110,0.22)' })];
+  MAPS[1].grounds = [P1, V(P1, { style: 'cobble', base: '#1c1228', lt: 'rgba(150,90,170,0.24)' }), V(P1, { style: 'crack', base: '#150c1e', glow: 'rgba(255,60,90,0.75)' }), V(P1, { style: 'brick', base: '#241830', lt: 'rgba(150,100,170,0.22)' })];
+  MAPS[2].grounds = [P2, V(P2, { style: 'crack', base: '#18303c', glow: 'rgba(140,230,255,0.8)' }), V(P2, { style: 'brick', base: '#22323c', lt: 'rgba(210,235,250,0.24)' }), V(P2, { style: 'cobble', base: '#243642', lt: 'rgba(200,230,250,0.22)' }), V(P2, { style: 'meadow', base: '#20323a', lt: 'rgba(220,240,255,0.2)' })];
+})();
+const GROUNDS = {};
+function groundOf(i, k) { k = k || 0; const key = i + '_' + k; return GROUNDS[key] || (GROUNDS[key] = buildGround(MAPS[i].grounds[k])); }
+function pickGround(i) { return groundOf(i, Math.floor(Math.random() * MAPS[i].grounds.length)); }
+buildSprites(); groundC = pickGround(0);
 
 // ===== 数据 =====
 const WDEF = {
@@ -1076,7 +1120,7 @@ const ACH = [
   { id: 'maps', name: '踏遍三界', desc: '通关全部 3 张地图', rw: 600, ok: () => save.mapWins[0] && save.mapWins[1] && save.mapWins[2] },
 ];
 function newRun(wid, ch, df, map) {
-  ch = ch || 0; df = df || 0; map = map || 0; groundC = groundOf(map); warmFront('hero' + ch); MAPS[map].bosses.forEach(queueWarm);
+  ch = ch || 0; df = df || 0; map = map || 0; groundC = pickGround(map); warmFront('hero' + ch); MAPS[map].bosses.forEach(queueWarm);
   G = { T: 0, kills: 0, streak: 0, streakT: 0, sShown: 0, coin: 0, cam: { x: 0, y: 0 }, shake: 0, hitFlash: 0, redFlash: 0, enemies: [], pj: [], eb: [], items: [], pts: [], fx: [], tx: [], banner: null,
     acc: 0, nb: 0, nElite: 75, nEvent: 40, evN: 0, eliteN: 0, boss: null, uid: 0, pend: 0, choices: null, luTitle: '', rerolls: 2, winT: 0, deadT: 0, win: false, hint: 7, rewards: null,
     df: DIFFS[df], dfi: df, ch, map, hpm: DIFFS[df].hp * MAPS[map].hp, maxStreak: 0, bossKills: 0, newAch: [], ev: null, nRev: 35, lastEv: '' };
@@ -1103,16 +1147,21 @@ function drawMenu() {
   button(x, y + gp * 3, bw, bh, '排行榜', () => { state = 'rank'; if (WX && wx.getOpenDataContext) { try { wx.getOpenDataContext().postMessage({ type: 'rank', w: W, h: H, top: TOP }); } catch (e) {} } }, { c1: '#7a5a1a', c2: '#3a2a08' });
   txt('元宝 ' + save.coin, W / 2, y + gp * 4 + 6, 18, '#ffd45a', 'center', '#000'); txt('最长坚持 ' + mmss(save.best) + '  ·  最多斩杀 ' + save.bestKills + '  ·  通关 ' + save.wins, W / 2, y + gp * 4 + 34, 13, '#9fb0b8', 'center', '#000'); muteBtn();
 }
+function sec(t, x, y, w) {
+  ctx.fillStyle = '#e8c050'; poly(ctx, [x, y, x + 5, y - 5, x + 10, y, x + 5, y + 5]); ctx.fill();
+  txt(t, x + 16, y, 14, '#f4d98a', 'left', '#000'); ctx.font = 'bold 14px ' + FONT_UI; const tw = ctx.measureText(t).width;
+  ctx.strokeStyle = 'rgba(232,192,80,0.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 24 + tw, y); ctx.lineTo(x + w, y); ctx.stroke();
+}
 function drawSelect() {
   txt('出战准备', W / 2, TOP + 14, 24, '#f4d98a', 'center', '#000'); txt('元宝 ' + save.coin, W - 12, TOP + 14, 14, '#ffd45a', 'right', '#000'); const m = 12, cw = W - m * 2; let y = TOP + 42;
-  txt('角色', m, y, 13, '#cfe0e8'); y += 10; const n = CHARS.length, w5 = (cw - (n - 1) * 6) / n;
+  sec('角色', m, y, cw); y += 20; const n = CHARS.length, w5 = (cw - (n - 1) * 6) / n;
   CHARS.forEach((c, i) => { const un = save.chars[i]; chip(m + i * (w5 + 6), y, w5, 44, c.name, un ? '' : String(c.cost), sel.ch === i, !un, () => { if (un) sel.ch = i; else if (save.coin >= c.cost) { save.coin -= c.cost; save.chars[i] = 1; persist(); sel.ch = i; } }); });
-  y += 48; txt(CHARS[sel.ch].desc, W / 2, y + 6, 12, '#9fb0b8', 'center'); y += 22; const w3 = (cw - 12) / 3;
-  txt('难度', m, y, 13, '#cfe0e8'); y += 10;
+  y += 48; txt(CHARS[sel.ch].desc, W / 2, y + 6, 12, '#9fb0b8', 'center'); y += 26; const w3 = (cw - 12) / 3;
+  sec('难度', m, y, cw); y += 20;
   DIFFS.forEach((d, i) => { const un = !d.ok || d.ok(); chip(m + i * (w3 + 6), y, w3, 40, d.name, un ? (i ? '元宝 ×' + d.coin : '') : d.need, sel.df === i, !un, () => { if (un) sel.df = i; }); });
-  y += 44; txt('地图', m, y, 13, '#cfe0e8'); y += 10;
-  MAPS.forEach((d, i) => { const un = !d.ok || d.ok(); chip(m + i * (w3 + 6), y, w3, 40, d.name, un ? (i ? '元宝 ×' + d.coin : '') : '通关上图解锁', sel.map === i, !un, () => { if (un) sel.map = i; }); });
-  y += 44; txt('本命法宝', m, y, 13, '#cfe0e8'); y += 10; const rows = Math.ceil(WLIST.length / 3), ch = clamp((H - y - 120) / rows - 4, 32, 44);
+  y += 48; sec('地图', m, y, cw); y += 20;
+  MAPS.forEach((d, i) => { const un = !d.ok || d.ok(); chip(m + i * (w3 + 6), y, w3, 40, d.name, un ? (i ? '元宝 ×' + d.coin : '') : '通关上图解锁', sel.map === i, !un, () => { if (un) { sel.map = i; groundC = pickGround(i); } }); });
+  y += 48; sec('本命法宝', m, y, cw); y += 20; const rows = Math.ceil(WLIST.length / 3), ch = clamp((H - y - 120) / rows - 4, 32, 44);
   WLIST.forEach((id, i) => { const d = WDEF[id], un = save.unlocked[id];
     chip(m + (i % 3) * (w3 + 6), y + Math.floor(i / 3) * (ch + 4), w3, ch, d.ico + ' ' + d.name, un ? '' : '解锁 200', sel.w === id, !un, () => { if (un) sel.w = id; else if (save.coin >= 200) { save.coin -= 200; save.unlocked[id] = 1; persist(); sel.w = id; } }); });
   y += rows * (ch + 4) + 6; txt(WDEF[sel.w].desc[0], W / 2, y + 4, 12, '#9fb0b8', 'center'); const by = Math.min(H - 58, y + 20), bw = Math.min(W * 0.6, 240);
