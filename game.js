@@ -25,7 +25,7 @@ function buildVignette() {
   const w = Math.max(2, Math.round(W / 2)), h = Math.max(2, Math.round(H / 2));
   vigC = makeCanvas(w, h); const g = vigC.getContext('2d');
   const gr = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) / 2);
-  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.38)');
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.2)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
 }
 function resize() {
@@ -319,7 +319,9 @@ function tileLayer(g, S, pal) {
     for (let i = 0; i < 30; i++) { const x = Math.random() * S, y = Math.random() * S, r = rnd(14, 34); wrap(() => { g.fillStyle = rgrad(g, x, y, 0, r, [[0, A('0.22')], [1, 'rgba(0,0,0,0)']]); g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }); }
   } else stoneLayer(g, S, pal);
 }
-function buildGround(pal) {
+function liftHex(c, k) { const n = parseInt(c.slice(1), 16); const f = (v) => Math.min(255, Math.round(v * k + 14)); return 'rgb(' + f(n >> 16) + ',' + f((n >> 8) & 255) + ',' + f(n & 255) + ')'; }
+function buildGround(pal0) {
+  const pal = Object.assign({}, pal0, { base: liftHex(pal0.base, 1.9), lt: pal0.lt.replace(/([\d.]+)\)$/, (m, a) => Math.min(0.5, a * 1.5) + ')'), dk: pal0.dk.replace(/([\d.]+)\)$/, (m, a) => (a * 0.55).toFixed(2) + ')') });
   const S = 512, gc = makeCanvas(S, S), g = gc.getContext('2d'); g.lineCap = 'round';
   g.fillStyle = pal.base; g.fillRect(0, 0, S, S); tileLayer(g, S, pal);
   const wrap = (fn) => { for (let dx = -S; dx <= S; dx += S) for (let dy = -S; dy <= S; dy += S) { g.save(); g.translate(dx, dy); fn(); g.restore(); } };
@@ -371,6 +373,7 @@ const PDEF = {
   armor: { name: '龙鳞甲', ico: '甲', col: '#c8d4dc', desc: '受到伤害 -1' }, regen: { name: '回春诀', ico: '春', col: '#8ae88a', desc: '每秒回复 +0.5 生命' },
   crit: { name: '天眼通', ico: '眼', col: '#ff9ab0', desc: '暴击率 +6%' },
 };
+const EVO = { sword: 'might', thunder: 'cd', coin: 'luck', fire: 'area', bagua: 'armor', ice: 'crit', bell: 'hp', ring: 'speed', gourd: 'magnet', rain: 'critd', lotus: 'rage', tal: 'dash', poison: 'regen', flag: 'thorn', pet: 'vamp' };
 const WLIST = Object.keys(WDEF), PLIST = Object.keys(PDEF), MAXW = 6, MAXP = 6, WMAX = 8, PMAX = 5;
 const BOSSES = [
   { name: '千年尸王', type: 'bossZ', hp: 3000, spd: 62, r: 30, dmg: 18, xp: 150, col: '#e8d060', sc: 1.4, pat: ['charge', 'summon', 'fan'] },
@@ -378,7 +381,7 @@ const BOSSES = [
   { name: '千年树妖', type: 'bossT', hp: 10000, spd: 46, r: 38, dmg: 20, xp: 400, col: '#6bff7a', sc: 1.2, pat: ['ring', 'summon', 'fan'] },
   { name: '饕餮', type: 'bossB', hp: 17000, spd: 68, r: 42, dmg: 24, xp: 800, col: '#ff5a3a', sc: 1.25, pat: ['charge', 'ring', 'fan', 'summon'], final: true },
 ];
-const BOSS_TIMES = [120, 240, 360, 480];
+const BOSS_TIMES = [120, 240, 360, 480]; const BOSS_HPX = 2.0;
 const ET = {
   wisp: { name: '鬼火', spr: 'wisp', sc: 0.8, hp: 7, spd: 78, r: 10, dmg: 4, xp: 1, col: '#3ef0c0' },
   bat: { name: '妖蝠', spr: 'bat', sc: 0.75, hp: 5, spd: 125, r: 9, dmg: 3, xp: 1, col: '#b070ff' },
@@ -396,7 +399,7 @@ let state = 'menu', G = null, P = null, menuT = 0, menuCam = { x: 0, y: 0 };
 const needXp = (l) => Math.floor(4 + l * 3.2 + l * l * 0.35);
 const pl = (k) => P.pas[k] || 0;
 function recalc() {
-  P.might = 1 + 0.12 * pl('might') + 0.05 * save.up.atk;
+  P.might = 1 + 0.12 * pl('might') + 0.05 * save.up.atk; if (P.syn && P.syn.all) P.might *= 1.12;
   P.spd = 150 * (1 + 0.08 * pl('speed') + 0.04 * save.up.spd);
   P.maxhp = 120 + 20 * pl('hp') + 12 * save.up.hp;
   P.magnet = 70 * (1 + 0.3 * pl('magnet') + 0.15 * save.up.mag);
@@ -414,7 +417,7 @@ function banner(text, sub, col) { G.banner = { text, sub, col: col || '#ffd45a',
 function shake(v) { G.shake = Math.max(G.shake, v); }
 function hurt(e, dmg, nx, ny, kb) {
   if (e.dead) return;
-  let crit = false; if (Math.random() < P.crit) { dmg *= 2; crit = true; }
+  if (P.hp < P.maxhp * 0.5) dmg *= 1 + 0.15 * pl('rage'); let crit = false; if (Math.random() < P.crit) { dmg *= 2 + 0.3 * pl('critd'); crit = true; }
   dmg = Math.max(1, Math.round(dmg)); e.hp -= dmg; e.flash = 0.09; sfx('hit');
   if (kb) { const k = e.boss ? 0.08 : e.elite ? 0.35 : 1; e.kx += nx * kb * k; e.ky += ny * kb * k; }
   addText(e.x, e.y - e.r - 4, dmg, crit ? '#ffe04a' : '#ffffff', crit ? 19 : 14);
@@ -427,6 +430,7 @@ function dropGem(x, y, v) {
 }
 function kill(e) {
   if (e.dead) return; e.dead = true; sfx('kill'); (G.dec = G.dec || []).length < 60 && G.dec.push({ x: e.x, y: e.y + e.r * 0.4, r: e.r * (e.boss ? 3 : 2.2), col: e.col, t0: G.T }); G.kills++; G.streak++; G.streakT = 2.5; G.maxStreak = Math.max(G.maxStreak, G.streak); if (e.boss) G.bossKills++;
+  killHooks(e);
   burst(e.x, e.y, e.col, e.boss ? 40 : e.elite ? 18 : 6, e.boss ? 380 : 170);
   if (e.boss || e.elite) G.fx.push({ t: 'ring', x: e.x, y: e.y, r0: 10, r1: e.boss ? 200 : 90, life: 0.5, max: 0.5, col: e.col, w: 4 });
   if (e.xp >= 40) { for (let i = 0; i < Math.min(8, Math.floor(e.xp / 30)); i++) dropGem(e.x, e.y, 20); } else dropGem(e.x, e.y, e.xp);
@@ -434,11 +438,11 @@ function kill(e) {
   if (e.boss) { dropItem('chest', e.x, e.y); if (e.d.def.final) dropItem('chest', e.x + 30, e.y); for (let i = 0; i < 6; i++) dropItem('coin', e.x, e.y, 10); shake(24); vib(true); G.eb.length = 0; G.boss = null;
     if (e.d.def.final) { G.winT = 2.2; G.enemies.forEach((o) => { if (!o.dead && o !== e) kill(o); }); } }
   else if (e.elite) { dropItem('chest', e.x, e.y); for (let i = 0; i < 3; i++) dropItem('coin', e.x, e.y, 5); shake(10); }
-  else { if (r < 0.06) dropItem('coin', e.x, e.y, 2); else if (r < 0.072) dropItem('peach', e.x, e.y); else if (r < 0.077) dropItem('magnet', e.x, e.y); }
+  else { const lk = 1 + 0.5 * pl('luck'); if (r < 0.06 * lk) dropItem('coin', e.x, e.y, 2); else if (r < 0.072 * lk) dropItem('peach', e.x, e.y); else if (r < 0.077 * lk) dropItem('magnet', e.x, e.y); }
 }
 function hurtPlayer(d) {
   if (P.inv > 0 || P.dead) return;
-  d = Math.max(1, Math.round(d - P.armor)); P.hp -= d; sfx('hurt'); showTip('hurt', '受击后有短暂无敌；血量低时去捡蟠桃回血'); P.inv = 0.55; shake(10); G.hitFlash = 0.3; vib();
+  d = Math.max(1, Math.round(d - P.armor)); P.hp -= d; sfx('hurt'); showTip('hurt', '受击后有短暂无敌；血量低时去捡蟠桃回血'); P.inv = 0.55; if (pl('thorn')) G.fx.push({ t: 'wave', x: P.x, y: P.y, r: 10, max: 150 + 20 * pl('thorn'), spd: 600, dmg: (30 + 20 * pl('thorn')) * P.might, kb: 400, hit: {}, col: '#ff9a5a' }); shake(10); G.hitFlash = 0.3; vib();
   addText(P.x, P.y - 34, '-' + d, '#ff5a4a', 18); burst(P.x, P.y, '#ff5a4a', 10);
   if (P.hp <= 0) {
     if ((save.up.rev > 0 || P.rel === 'revive') && !P.revived) { P.revived = true; P.hp = P.maxhp; P.inv = 2.5; G.fx.push({ t: 'wave', x: P.x, y: P.y, r: 10, max: 380, spd: 700, dmg: 400, kb: 500, hit: {}, col: '#ffd45a' }); banner('护心金丹', '涅槃重生', '#ffd45a'); shake(20); }
@@ -446,7 +450,7 @@ function hurtPlayer(d) {
   }
 }
 function addXp(v) {
-  P.xp += v * P.expMul * (G.ev && G.ev.id === 'moon' ? 2 : 1);
+  P.xp += v * P.expMul * (G.ev && G.ev.id === 'moon' ? 2 : 1) * (MAPS[G.map].gim === 'wind' ? 1.25 : 1);
   while (P.xp >= P.need) {
     P.xp -= P.need; P.lv++; P.need = needXp(P.lv); G.pend++; G.luTitle = '境界突破'; sfx('level');
     G.fx.push({ t: 'wave', x: P.x, y: P.y, r: 10, max: 260, spd: 600, dmg: 6, kb: 520, hit: {}, col: '#9fd8ff' }); vib();
@@ -455,8 +459,10 @@ function addXp(v) {
 // ===== 生成 =====
 function spawnEnemy(type, x, y) {
   const d = ET[type], T = G.T, sc = d.boss ? 1 : 1 + T / 60 * 0.3 + Math.pow(T / 200, 2) * 0.3;
-  const e = { id: ++G.uid, type, d, x, y, hp: d.hp * sc * (d.boss ? 1 + (G.hpm - 1) * 0.6 : G.hpm), mhp: d.hp * sc * (d.boss ? 1 + (G.hpm - 1) * 0.6 : G.hpm), spd: d.spd * rnd(0.92, 1.08), r: d.r, dmg: d.dmg * (0.8 + T / 400) * G.df.dmg, xp: d.xp, col: d.col, boss: !!d.boss, elite: !!d.elite, ranged: !!d.ranged,
+  const e = { id: ++G.uid, type, d, x, y, hp: d.hp * sc * (d.boss ? 1 + (G.hpm - 1) * 0.6 : G.hpm), mhp: d.hp * sc * (d.boss ? 1 + (G.hpm - 1) * 0.6 : G.hpm), spd: d.spd * rnd(0.92, 1.08), r: d.r, dmg: d.dmg * (0.9 + T / 320) * G.df.dmg, xp: d.xp, col: d.col, boss: !!d.boss, elite: !!d.elite, ranged: !!d.ranged,
     flash: 0, slowT: 0, slowF: 1, kx: 0, ky: 0, t: rnd(0, 10), dead: false, shootT: rnd(1, 2.5), hs: -9, st: 'move', pt: 2, pi: 0, q: [], cur: '', dx: 0, dy: 0 };
+  if (d.boss) { const k = BOSS_HPX * (d.def.final ? 1.15 : 1) / Math.max(1, 1 + (MAPS[G.map].hp - 1) * 0.35); e.hp *= k; e.mhp *= k; }
+  else { if (MAPS[G.map].gim === 'wind') e.spd *= 1.15; if (!d.elite && T > 120 && Math.random() < Math.min(0.22, (T - 120) / 1300)) applyAffix(e); }
   G.enemies.push(e); return e;
 }
 function ringPos(dist) { const a = rnd(0, TAU); return [P.x + Math.cos(a) * dist, P.y + Math.sin(a) * dist, a]; }
@@ -464,7 +470,7 @@ function pickType(T) {
   const pool = [['wisp', Math.max(2, 10 - T / 40)]];
   if (T > 25) pool.push(['bat', 5]); if (T > 55) pool.push(['jiangshi', 6]); if (T > 95) pool.push(['paper', 5]);
   if (T > 140) pool.push(['fox', 3]); if (T > 200) pool.push(['lion', 2.5]);
-  let tot = 0; pool.forEach((p) => (tot += p[1])); let r = Math.random() * tot;
+  const mx = MAPS[G.map].mix; if (mx) pool.forEach((p) => { p[1] *= mx[p[0]] || 1; }); let tot = 0; pool.forEach((p) => (tot += p[1])); let r = Math.random() * tot;
   for (const p of pool) { r -= p[1]; if (r <= 0) return p[0]; } return 'wisp';
 }
 function spawnBoss(i) {
@@ -479,10 +485,10 @@ function spawnEvent() {
 function updateSpawns(dt) {
   const T = G.T;
   if (G.nb < BOSSES.length && T >= BOSS_TIMES[G.nb]) spawnBoss(G.nb++);
-  if (T >= G.nElite) { G.nElite += 70; const [x, y] = ringPos(Math.hypot(VW, VH) / 2 + 40); const el = ELITES[G.eliteN++ % ELITES.length]; spawnEnemy(el[0], x, y); banner(el[1], '精英来袭', '#7ab0ff'); }
+  if (T >= G.nElite) { G.nElite += 55; const [x, y] = ringPos(Math.hypot(VW, VH) / 2 + 40); const el = ELITES[G.eliteN++ % ELITES.length]; spawnEnemy(el[0], x, y); banner(el[1], '精英来袭', '#7ab0ff'); }
   if (T >= G.nEvent) { G.nEvent += 42; spawnEvent(); }
   if (G.winT > 0) return;
-  const rate = (1.2 + T * 0.042) * (G.boss ? 0.45 : 1) * G.df.rate * (G.ev && G.ev.id === 'moon' ? 1.6 : 1);
+  const rate = (1.4 + T * 0.05) * (G.boss ? 0.45 : 1) * G.df.rate * (G.ev && G.ev.id === 'moon' ? 1.6 : 1);
   if (G.enemies.length < 320) { G.acc += rate * dt; while (G.acc >= 1) { G.acc--; const [x, y] = ringPos(Math.hypot(VW, VH) / 2 + 30 + rnd(0, 60)); spawnEnemy(pickType(T), x, y); } }
 }
 
@@ -494,18 +500,22 @@ function bossFire(e) {
   const fin = e.d.def.final;
   switch (e.cur) {
     case 'charge': e.st = 'dash'; e.pt = 0.7; shake(6); return;
-    case 'fan': bossFan(e, fin ? 9 : 7, 1.0); e.q.push({ t: 0.4, k: 'fan' }, { t: 0.8, k: 'fan' }); break;
+    case 'fan': bossFan(e, (fin ? 9 : 7) + (e.enr ? 4 : 0), e.enr ? 1.4 : 1.0); e.q.push({ t: 0.4, k: 'fan' }, { t: 0.8, k: 'fan' }); break;
     case 'ring': bossRing(e, fin ? 26 : 20, 0); e.q.push({ t: 0.5, k: 'ring' }); break;
+    case 'spiral': for (let i = 0; i < 18; i++) e.q.push({ t: i * 0.09, k: 'sp', a: i * 0.55 }); break;
+    case 'rain': for (let i = 0; i < (fin ? 8 : 6); i++) { const lf = 1.1 + i * 0.12; G.fx.push({ t: 'warn', x: P.x + rnd(-190, 190), y: P.y + rnd(-190, 190), r: 58, life: lf, max: lf, boss: 1, dmg: e.dmg * 0.8 }); } break;
     case 'summon': { const t = { bossZ: 'jiangshi', bossF: 'paper', bossT: 'wisp', bossB: 'lion', bossW: 'jiangshi', bossN: 'lion', bossD: 'wisp' }[e.type]; const n = t === 'wisp' ? 9 : 5; for (let i = 0; i < n; i++) { const a = i / n * TAU; spawnEnemy(t, e.x + Math.cos(a) * 60, e.y + Math.sin(a) * 60); } break; }
   }
-  e.st = 'move'; e.pt = 2.2;
+  e.st = 'move'; e.pt = e.enr ? 1.5 : 2.2;
 }
 function bossAI(e, dt, dx, dy, d) {
-  for (let i = e.q.length - 1; i >= 0; i--) { const q = e.q[i]; q.t -= dt; if (q.t <= 0) { if (q.k === 'fan') bossFan(e, e.d.def.final ? 9 : 7, 1.0); else bossRing(e, e.d.def.final ? 26 : 20, 0.12); e.q.splice(i, 1); } }
+  if (!e.enr && e.hp < e.mhp * 0.5) { e.enr = 1; e.spd *= 1.25; banner(e.d.name, '妖王暴怒', '#ff3030'); G.redFlash = 1; shake(18); sfx('roar'); bossRing(e, 24, 0); }
+  if (e.d.def.final && !e.enr2 && e.hp < e.mhp * 0.2) { e.enr2 = 1; e.spd *= 1.15; banner('垂死挣扎', '妖王狂化', '#ff1010'); G.redFlash = 1; shake(20); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; spawnEnemy('jiangshi', e.x + Math.cos(a) * 70, e.y + Math.sin(a) * 70); } }
+  for (let i = e.q.length - 1; i >= 0; i--) { const q = e.q[i]; q.t -= dt; if (q.t <= 0) { if (q.k === 'fan') bossFan(e, e.d.def.final ? 9 : 7, 1.0); else if (q.k === 'sp') { ebullet(e.x, e.y, q.a, 175, e.dmg * 0.45, e.col); ebullet(e.x, e.y, q.a + Math.PI, 175, e.dmg * 0.45, e.col); } else bossRing(e, e.d.def.final ? 26 : 20, 0.12); e.q.splice(i, 1); } }
   e.pt -= dt; const sp = e.spd * (e.slowT > 0 ? e.slowF : 1);
   if (e.st === 'move') {
     e.x += dx / d * sp * dt; e.y += dy / d * sp * dt;
-    if (e.pt <= 0) { e.cur = e.d.def.pat[e.pi++ % e.d.def.pat.length]; e.st = 'tele'; e.pt = 0.9; e.dx = dx / d; e.dy = dy / d; }
+    if (e.pt <= 0) { { const pp = e.d.def.pat; e.cur = (e.enr && e.pi % 3 === 2) ? ['spiral', 'rain'][(e.pi >> 1) & 1] : pp[e.pi % pp.length]; e.pi++; } e.st = 'tele'; e.pt = 0.9; e.dx = dx / d; e.dy = dy / d; }
   } else if (e.st === 'tele') { if (e.cur === 'charge') { e.dx = dx / d; e.dy = dy / d; } if (e.pt <= 0) bossFire(e); }
   else if (e.st === 'dash') { e.x += e.dx * 520 * dt; e.y += e.dy * 520 * dt; if (e.pt <= 0) { e.st = 'move'; e.pt = 2.2; } }
 }
@@ -567,12 +577,12 @@ function updateFx(dt) {
     if (f.t === 'wave') {
       f.r += f.spd * dt;
       for (const e of G.enemies) { if (e.dead || f.hit[e.id]) continue; const dx = e.x - f.x, dy = e.y - f.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-        if (d <= f.r + e.r) { f.hit[e.id] = 1; hurt(e, f.dmg, dx / d, dy / d, f.kb); } }
+        if (d <= f.r + e.r) { f.hit[e.id] = 1; hurt(e, f.dmg, dx / d, dy / d, f.kb); if (f.bell && P.syn && P.syn.ib) { e.slowF = e.boss ? 0.6 : 0.3; e.slowT = 2.5; } } }
       if (f.r >= f.max) swapRemove(G.fx, i);
     } else if (f.t === 'zone') {
       f.life -= dt; f.tick -= dt;
-      if (f.tick <= 0) { f.tick = 0.4; for (const e of G.enemies) { if (e.dead) continue; const dx = e.x - f.x, dy = e.y - f.y, rr = f.r + e.r; if (dx * dx + dy * dy < rr * rr) hurt(e, f.dmg, 0, 0, 0); }
-        for (let k = 0; k < 3; k++) { const a = rnd(0, TAU), r = rnd(0, f.r); if (G.pts.length < 450) G.pts.push({ x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r, vx: 0, vy: -50, life: 0.5, max: 0.5, s: 9, col: '#ff8a3a' }); } }
+      if (f.tick <= 0) { f.tick = 0.4; for (const e of G.enemies) { if (e.dead) continue; const dx = e.x - f.x, dy = e.y - f.y, rr = f.r + e.r; if (dx * dx + dy * dy < rr * rr) { hurt(e, f.dmg, 0, 0, 0); if (f.slow) { e.slowF = Math.min(e.slowT > 0 ? e.slowF : 1, f.slow); e.slowT = Math.max(e.slowT, 0.6); } } }
+        for (let k = 0; k < 3; k++) { const a = rnd(0, TAU), r = rnd(0, f.r); if (G.pts.length < 450) G.pts.push({ x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r, vx: 0, vy: -50, life: 0.5, max: 0.5, s: 9, col: f.pc || '#ff8a3a' }); } }
       if (f.life <= 0) swapRemove(G.fx, i);
     } else { f.life -= dt; if (f.life <= 0) { if (f.t === 'warn') warnStrike(f); swapRemove(G.fx, i); } }
   }
@@ -595,7 +605,7 @@ const WUPD = {
       for (let i = 0; i < ring[0]; i++) {
         const a = ring[2] + i * TAU / ring[0], sx = P.x + Math.cos(a) * ring[1], sy = P.y + Math.sin(a) * ring[1]; w.pos.push(sx, sy, a);
         for (const e of G.enemies) { if (e.dead) continue; const dx = e.x - sx, dy = e.y - sy, rr = e.r + 15 * Math.max(1, A * 0.9);
-          if (dx * dx + dy * dy < rr * rr && G.T - e.hs > 0.32) { e.hs = G.T; const d = Math.sqrt(dx * dx + dy * dy) || 1; hurt(e, dmg, dx / d, dy / d, 150); burst(e.x, e.y, '#bfe6ff', 2, 120); } }
+          if (dx * dx + dy * dy < rr * rr && G.T - e.hs > 0.32) { e.hs = G.T; const d = Math.sqrt(dx * dx + dy * dy) || 1; hurt(e, dmg, dx / d, dy / d, 150); burst(e.x, e.y, '#bfe6ff', 2, 120); if (P.syn && P.syn.ts && Math.random() < 0.1) { bolt(e.x, e.y - 300, e.x, e.y, '#fff6a0', 0.25); hurt(e, dmg * 1.5, 0, 0, 0); } } }
       }
     }
   },
@@ -629,7 +639,7 @@ const WUPD = {
       G.pj.push({ k: 'fire', x: P.x, y: P.y, vx: Math.cos(a) * 340, vy: Math.sin(a) * 340, r: 8, life: dd / 340, lv, R: (52 + (lv >= 2 ? 10 : 0)) * P.area, dmg: (26 + 9 * lv) * P.might }); }
   },
   bagua(w, dt) {
-    const lv = w.lv; w.ang += dt * 0.8; w.tick -= dt; w.R = ((88 + 8 * lv) * (lv >= 8 ? 1.25 : 1)) * P.area; const dmg = (5 + 2.2 * lv) * P.might * (lv >= 8 ? 1.5 : 1), f = 0.78 - 0.05 * lv;
+    const lv = w.lv; w.ang += dt * 0.8; w.tick -= dt; w.R = ((88 + 8 * lv) * (lv >= 8 ? 1.25 : 1)) * P.area; const dmg = (5 + 2.2 * lv) * P.might * (lv >= 8 ? 1.5 : 1) * (P.syn && P.syn.fb ? 1.6 : 1), f = 0.78 - 0.05 * lv;
     const tick = w.tick <= 0; if (tick) w.tick = lv >= 7 ? 0.3 : 0.45;
     for (const e of G.enemies) { if (e.dead) continue; const dx = e.x - P.x, dy = e.y - P.y, rr = w.R + e.r * 0.5; if (dx * dx + dy * dy > rr * rr) continue;
       if (e.slowT <= 0 || f < e.slowF) e.slowF = e.boss ? Math.max(f, 0.7) : f; e.slowT = 0.3; if (tick) hurt(e, dmg, 0, 0, 0); }
@@ -645,7 +655,7 @@ const WUPD = {
   },
 };
 WUPD.bell.ring = (w) => { G.fx.push({ t: 'wave', x: P.x, y: P.y, r: 10, max: (150 + 15 * w.lv) * P.area, spd: 520, dmg: (18 + 8 * w.lv) * P.might * (w.lv >= 7 ? 1.3 : 1), kb: 420, hit: {}, col: '#f0c860', bell: true }); shake(5); sfx('bell'); };
-function updateWeapons(dt) { for (const w of P.weapons) { if (w.tick === undefined) w.tick = 0; WUPD[w.id](w, dt); } }
+function updateWeapons(dt) { for (const w of P.weapons) { if (w.tick === undefined) w.tick = 0; if (w.evo) { const m = P.might, c = P.cdMul, a = P.area; P.might *= 1.8; P.cdMul *= 0.7; P.area *= 1.25; WUPD[w.id](w, dt); P.might = m; P.cdMul = c; P.area = a; } else WUPD[w.id](w, dt); } }
 
 function explodeFire(p) {
   const R = p.R; sfx('boom'); G.fx.push({ t: 'ring', x: p.x, y: p.y, r0: 8, r1: R, life: 0.35, max: 0.35, col: '#ff8a3a', w: 5 }); burst(p.x, p.y, '#ffb050', 16, 260); shake(4);
@@ -655,7 +665,7 @@ function explodeFire(p) {
 function updateProjectiles(dt) {
   for (let i = G.pj.length - 1; i >= 0; i--) {
     const p = G.pj[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; let rm = false;
-    if (p.k === 'ring' || p.k === 'orb') { if (projSpecial(p, dt)) rm = true; } else if (p.k === 'fire') { if (p.life <= 0) { explodeFire(p); rm = true; } else if (G.pts.length < 450 && Math.random() < 0.7) G.pts.push({ x: p.x, y: p.y, vx: rnd(-20, 20), vy: rnd(-20, 20), life: 0.3, max: 0.3, s: 9, col: '#ff8a3a' }); }
+    if (p.k === 'ring' || p.k === 'orb' || NEWPJ[p.k]) { if (projSpecial(p, dt)) rm = true; } else if (p.k === 'fire') { if (p.life <= 0) { explodeFire(p); rm = true; } else if (G.pts.length < 450 && Math.random() < 0.7) G.pts.push({ x: p.x, y: p.y, vx: rnd(-20, 20), vy: rnd(-20, 20), life: 0.3, max: 0.3, s: 9, col: '#ff8a3a' }); }
     else {
       for (const e of G.enemies) {
         if (e.dead) continue; const dx = e.x - p.x, dy = e.y - p.y, rr = e.r + p.r; if (dx * dx + dy * dy > rr * rr) continue;
@@ -678,14 +688,15 @@ function ownedW(id) { return P.weapons.find((w) => w.id === id); }
 function genChoices() {
   const o = [];
   P.weapons.forEach((w) => { if (w.lv < WMAX) o.push({ kind: 'w', id: w.id, lv: w.lv + 1 }); });
-  if (P.weapons.length < MAXW) WLIST.forEach((id) => { if (save.unlocked[id] && !ownedW(id)) o.push({ kind: 'w', id, lv: 1 }); });
+  if (P.weapons.length < MAXW) WLIST.forEach((id) => { if (!ownedW(id)) o.push({ kind: 'w', id, lv: 1 }); });
   Object.keys(P.pas).forEach((id) => { if (P.pas[id] < PMAX) o.push({ kind: 'p', id, lv: P.pas[id] + 1 }); });
   if (Object.keys(P.pas).length < MAXP) PLIST.forEach((id) => { if (!P.pas[id]) o.push({ kind: 'p', id, lv: 1 }); });
-  shuffle(o); const r = o.slice(0, 3);
+  shuffle(o); const r = o.slice(0, 3); const ev = P.weapons.find((w) => w.lv >= WMAX && !w.evo && P.pas[EVO[w.id]] >= 1); if (ev) r[0] = { kind: 'evo', id: ev.id };
   const fb = [{ kind: 'heal' }, { kind: 'gold' }]; for (const f of fb) if (r.length < 3) r.push(f);
   return r.map((c) => {
     if (c.kind === 'w') { const d = WDEF[c.id]; return Object.assign(c, { name: d.name, ico: d.ico, col: d.col, tag: c.lv === 1 ? '新法宝' : 'Lv.' + (c.lv - 1) + ' → Lv.' + c.lv + (c.lv === 8 ? ' 大成' : ''), desc: d.desc[c.lv - 1] }); }
     if (c.kind === 'p') { const d = PDEF[c.id]; return Object.assign(c, { name: d.name, ico: d.ico, col: d.col, tag: c.lv === 1 ? '新功法' : 'Lv.' + (c.lv - 1) + ' → Lv.' + c.lv, desc: d.desc }); }
+    if (c.kind === 'evo') { const d = WDEF[c.id]; return Object.assign(c, { name: '极·' + d.name, ico: d.ico, col: '#ffd45a', tag: '进化', desc: '伤害 ×1.8，冷却 -30%，范围 +25%' }); }
     if (c.kind === 'heal') return Object.assign(c, { name: '回春丹', ico: '丹', col: '#6fe08a', tag: '补给', desc: '立即回复 40% 生命' });
     return Object.assign(c, { name: '一袋元宝', ico: '金', col: '#ffd45a', tag: '补给', desc: '获得 80 元宝' });
   });
@@ -693,8 +704,9 @@ function genChoices() {
 function applyChoice(c) {
   if (c.kind === 'w') { const w = ownedW(c.id); if (w) w.lv++; else P.weapons.push({ id: c.id, lv: 1, t: 0.2, ang: 0 }); }
   else if (c.kind === 'p') { P.pas[c.id] = (P.pas[c.id] || 0) + 1; const old = P.maxhp; recalc(); if (c.id === 'hp') P.hp += P.maxhp - old; }
+  else if (c.kind === 'evo') { ownedW(c.id).evo = 1; banner('法宝进化', '极·' + WDEF[c.id].name, '#ffd45a'); shake(14); sfx('ult'); }
   else if (c.kind === 'heal') P.hp = Math.min(P.maxhp, P.hp + P.maxhp * 0.4); else G.coin += 80;
-  G.pend--; G.choices = null; state = 'play';
+  calcSyn(); recalc(); G.pend--; G.choices = null; state = 'play';
 }
 // ===== 主更新 =====
 const keys = {}; const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
@@ -708,14 +720,14 @@ function moveVec() {
 function update(dt) {
   menuT += dt; bgmUpdate(dt);
   if (state !== 'play' || !G) return;
-  G.T += dt; if (G.T > 0.6) showTip('move', '拖动屏幕移动，法宝会自动攻击');
+  G.T += dt; if (G.T > 0.6) showTip('move', '拖动屏幕移动，法宝会自动攻击'); if (G.T > 25) showTip('skill', '右下角「闪」瞬步无敌，「诛」蓄满后清屏');
   if (G.tip) { G.tip.t += dt; if (G.tip.t > G.tip.max) G.tip = null; }
   if (P.dead) { G.deadT -= dt; updateFx(dt); G.shake *= Math.pow(0.001, dt); if (G.deadT <= 0) endRun(false); return; }
-  const [ix, iy] = moveVec(); P.moving = ix !== 0 || iy !== 0; if (P.moving) P.fa = Math.atan2(iy, ix); P.x += ix * P.spd * dt; P.y += iy * P.spd * dt; if (ix) P.flip = ix < 0; if (P.moving) P.step += dt;
+  const [ix, iy] = moveVec(); P.moving = ix !== 0 || iy !== 0; if (P.moving) P.fa = Math.atan2(iy, ix); if (P.dashT > 0) { P.dashT -= dt; P.x += P.dvx * dt; P.y += P.dvy * dt; burst(P.x, P.y, '#9fe8ff', 1, 40); } P.dashCd -= dt; P.ult = Math.min(ultNeed(), P.ult + dt * 0.5); P.x += ix * P.spd * dt; P.y += iy * P.spd * dt; if (ix) P.flip = ix < 0; if (P.moving) P.step += dt;
   P.hp = Math.min(P.maxhp, P.hp + P.regen * dt); P.inv -= dt; G.hint -= dt; G.hitFlash -= dt; G.redFlash -= dt;
   if (G.streakT > 0) { G.streakT -= dt; if (G.streakT <= 0) { G.streak = 0; G.sShown = 0; } }
   if (G.sShown < STREAKS.length && G.streak >= STREAKS[G.sShown][0]) { banner(STREAKS[G.sShown][1], '连斩 ' + G.streak, '#ffb03a'); G.sShown++; }
-  updateSpawns(dt); updateEvents(dt); updateWeapons(dt); updateProjectiles(dt); updateEnemies(dt); updateBullets(dt); updateItems(dt); updateFx(dt);
+  updateSpawns(dt); updateEvents(dt); updateMapGimmick(dt); updateWeapons(dt); updateProjectiles(dt); updateEnemies(dt); updateBullets(dt); updateItems(dt); updateFx(dt);
   if (G.banner) { G.banner.t += dt; if (G.banner.t > G.banner.max) G.banner = null; }
   G.cam.x += (P.x - VW / 2 - G.cam.x) * Math.min(1, dt * 10); G.cam.y += (P.y - VH / 2 - G.cam.y) * Math.min(1, dt * 10); G.shake *= Math.pow(0.001, dt);
   if (G.winT > 0) { G.winT -= dt; if (G.winT <= 0) { endRun(true); return; } }
@@ -734,6 +746,8 @@ function drawEnemy(e, cx, cy) {
   if (e.type === 'bat') s = SPR[Math.floor(e.t * 10) % 2 ? 'bat1' : 'bat0']; else if (e.type === 'wisp') y += Math.sin(e.t * 6) * 3; else if (e.type === 'jiangshi') y -= (e.hop || 0) * 8;
   const m3 = M3[d.spr]; if (m3) { const fr = e.type === 'jiangshi' ? Math.floor(((e.t * 4 / TAU) % 1) * 4) % 4 : Math.floor(e.t * Math.max(3, e.spd / 14)) % 4; s = spr3(d.spr, faceDir(Math.atan2(P.y - e.y, P.x - e.x)), fr); flip = false; y = e.y; }
   dspr(SPR.shadow, e.x, e.y + e.r * 0.8, e.r / 14 * 1.3, false, 0, 0.9);
+  if (e.aff) { ctx.globalCompositeOperation = 'lighter'; drawGlow(e.x, e.y, e.r * 2.3, e.affCol, 0.5 + 0.2 * Math.sin(e.t * 6)); ctx.globalCompositeOperation = 'source-over'; }
+  if (e.boss && e.enr) { ctx.globalCompositeOperation = 'lighter'; drawGlow(e.x, e.y, e.r * 2.6, '#ff2a1a', 0.35 + 0.15 * Math.sin(e.t * 8)); ctx.globalCompositeOperation = 'source-over'; }
   if (e.boss && e.st === 'tele') {
     const k = 1 - e.pt / 0.9; ctx.globalCompositeOperation = 'lighter';
     if (e.cur === 'charge') { ctx.strokeStyle = 'rgba(255,60,40,' + (0.25 + 0.4 * k) + ')'; ctx.lineWidth = e.r * 1.6; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + e.dx * 360, e.y + e.dy * 360); ctx.stroke(); }
@@ -742,7 +756,7 @@ function drawEnemy(e, cx, cy) {
   }
   let sc = (m3 && m3.sc) || d.sc; if (e.boss) sc *= 1 + Math.sin(e.t * 3) * 0.03;
   dspr(s, e.x, y - e.r * 0.3, sc, flip, 0, 1, e.flash > 0);
-  if ((e.elite || e.boss) && !e.boss) { const w = 44; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(e.x - w / 2, e.y - e.r - 20, w, 5); ctx.fillStyle = '#e8453a'; ctx.fillRect(e.x - w / 2, e.y - e.r - 20, w * Math.max(0, e.hp / e.mhp), 5); }
+  if ((e.elite || e.aff === 'tough') && !e.boss) { const w = 44; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(e.x - w / 2, e.y - e.r - 20, w, 5); ctx.fillStyle = '#e8453a'; ctx.fillRect(e.x - w / 2, e.y - e.r - 20, w * Math.max(0, e.hp / e.mhp), 5); }
 }
 function renderWorld() {
   const sx = (Math.random() - 0.5) * G.shake, sy = (Math.random() - 0.5) * G.shake, cx = G.cam.x + sx, cy = G.cam.y + sy;
@@ -750,7 +764,7 @@ function renderWorld() {
   drawDecals();
   const sw = ownedW('sword'), bg = ownedW('bagua');
   if (bg) { ctx.globalCompositeOperation = 'lighter'; dspr(SPR.bagua, P.x, P.y + 6, bg.R / 108, false, bg.ang, 0.7); ctx.globalCompositeOperation = 'source-over'; }
-  for (const f of G.fx) if (f.t === 'zone') { ctx.globalCompositeOperation = 'lighter'; drawGlow(f.x, f.y, f.r * 1.3, '#ff6a2a', Math.min(0.6, f.life) * 0.9); ctx.globalCompositeOperation = 'source-over'; }
+  for (const f of G.fx) if (f.t === 'zone') { ctx.globalCompositeOperation = 'lighter'; drawGlow(f.x, f.y, f.r * 1.3, f.col || '#ff6a2a', Math.min(0.6, f.life) * 0.9); ctx.globalCompositeOperation = 'source-over'; }
   for (const it of G.items) {
     const bob = Math.sin(it.t * 4) * 2;
     if (it.kind === 'gem') dspr(SPR['gem' + (it.v < 4 ? 0 : it.v < 15 ? 1 : 2)], it.x, it.y + bob, it.v < 4 ? 0.6 : 0.8);
@@ -772,6 +786,7 @@ function renderWorld() {
   for (const p of G.pj) {
     if (p.k === 'coin') { ctx.save(); ctx.translate(p.x, p.y); ctx.scale(Math.abs(Math.cos(G.T * 14 + p.spin)) * 0.8 + 0.2, 1); ctx.drawImage(SPR.coin.c, -14 * 0.9, -14 * 0.9, 25.2, 25.2); ctx.restore(); }
     else if (p.k === 'ice') dspr(SPR.ice, p.x, p.y, 1, false, p.ang);
+    else if (NEWPJ[p.k]) NEWDRAW[p.k](p);
     else if (p.k === 'ring') { ctx.globalCompositeOperation = 'lighter'; drawGlow(p.x, p.y, 30, '#ff8a3a', 0.7); ctx.globalCompositeOperation = 'source-over'; dspr(SPR.ring, p.x, p.y, 0.9, false, p.spin); }
     else if (p.k === 'orb') { ctx.globalCompositeOperation = 'lighter'; drawGlow(p.x, p.y, 28, '#b060ff', 0.9); drawGlow(p.x, p.y, 11, '#ffffff', 1); ctx.globalCompositeOperation = 'source-over'; }
     else { ctx.globalCompositeOperation = 'lighter'; drawGlow(p.x, p.y, 26, '#ff7a2a', 0.9); drawGlow(p.x, p.y, 12, '#ffe0a0', 1); ctx.globalCompositeOperation = 'source-over'; }
@@ -807,14 +822,14 @@ function drawHUD() {
   txt(Math.ceil(P.hp) + '/' + P.maxhp, 10 + bw / 2, y0 + 45, 10, '#fff', 'center');
   txt('斩 ' + G.kills, 10, y0 + 62, 14, '#d8e6ee', 'left', '#000'); txt('元宝 ' + G.coin, 10 + 70, y0 + 62, 14, '#ffd45a', 'left', '#000');
   let ix = 10; const iy = y0 + 84;
-  P.weapons.forEach((w) => { icon(ix + 12, iy, 12, WDEF[w.id].ico, WDEF[w.id].col); txt(w.lv, ix + 22, iy + 10, 10, '#fff', 'center', '#000'); ix += 28; });
+  P.weapons.forEach((w) => { icon(ix + 12, iy, 12, WDEF[w.id].ico, WDEF[w.id].col); txt(w.evo ? '★' : w.lv, ix + 22, iy + 10, 10, w.evo ? '#ffd45a' : '#fff', 'center', '#000'); ix += 28; });
   ix = 10; Object.keys(P.pas).forEach((k) => { icon(ix + 10, iy + 26, 10, PDEF[k].ico, PDEF[k].col); txt(P.pas[k], ix + 18, iy + 34, 9, '#fff', 'center', '#000'); ix += 24; });
-  button(W - 46, y0 + 40, 36, 36, 'Ⅱ', () => { state = 'pause'; }, { size: 16 });
+  button(W - 46, y0 + 40, 36, 36, 'Ⅱ', () => { state = 'pause'; }, { size: 16 }); drawSkillBtns();
   if (G.streak >= 5) { const k = G.streakT > 2.2 ? 1 + (G.streakT - 2.2) * 0.8 : 1; txt('连斩 ' + G.streak, W - 12, y0 + 98, 22 * k, '#ffb03a', 'right', '#000'); }
   if (G.boss && !G.boss.dead) { const b = G.boss, w = W - 60; ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(ctx, 30, y0 + 124, w, 12, 6); ctx.fill(); ctx.fillStyle = grad(ctx, 0, 0, w, 0, [[0, '#b81c20'], [1, '#ff6a3a']]); rr(ctx, 30, y0 + 124, Math.max(8, w * b.hp / b.mhp), 12, 6); ctx.fill(); txt(b.d.name, W / 2, y0 + 114, 15, '#ffd0a0', 'center', '#000'); }
   if (G.ev && G.ev.id === 'moon') { ctx.fillStyle = 'rgba(150,0,0,' + (0.14 + 0.05 * Math.sin(menuT * 3)) + ')'; ctx.fillRect(0, 0, W, H); }
   if (G.ev && G.ev.dur) txt(G.ev.name + '  ' + Math.ceil(G.ev.dur - G.ev.t) + '秒', W / 2, y0 + 46, 14, G.ev.col, 'center', '#000');
-  if (G.tip) { const k = G.tip.t / G.tip.max, a = Math.min(1, k * 8, (1 - k) * 4), tw = Math.min(W - 30, 360); ctx.globalAlpha = a; panel((W - tw) / 2, H - 120, tw, 46, '#6ab0ff', 0.9); txt(G.tip.text, W / 2, H - 97, 14, '#e8f4ff', 'center'); ctx.globalAlpha = 1; }
+  if (G.tip) { const k = G.tip.t / G.tip.max, a = Math.min(1, k * 8, (1 - k) * 4), tw = Math.min(W - 30, 360); ctx.globalAlpha = a; panel((W - tw) / 2, H - 250, tw, 46, '#6ab0ff', 0.9); txt(G.tip.text, W / 2, H - 227, 14, '#e8f4ff', 'center'); ctx.globalAlpha = 1; }
   if (G.banner) { const b = G.banner, k = b.t / b.max, a = k < 0.1 ? k / 0.1 : k > 0.75 ? (1 - k) / 0.25 : 1, sc = 1 + Math.max(0, 0.25 - b.t) * 2; ctx.globalAlpha = a;
     txt(b.text, W / 2, H * 0.3, Math.min(W * 0.13, 56) * sc, b.col, 'center', '#2a0a0a'); txt(b.sub, W / 2, H * 0.3 + Math.min(W * 0.1, 40), 16, '#fff', 'center', '#000'); ctx.globalAlpha = 1; }
   if (G.hint > 0 && G.T < 8) { ctx.globalAlpha = Math.min(1, G.hint); txt('拖动屏幕 · 御剑前行（自动攻击）', W / 2, H * 0.72, 17, '#fff', 'center', '#000'); ctx.globalAlpha = 1; }
@@ -982,6 +997,7 @@ WUPD.rain = (w, dt) => {
   for (let i = 0; i < n; i++) { const t = c[i % c.length]; w.q.push({ x: t.x + rnd(-24, 24), y: t.y + rnd(-24, 24), d: 0.55 + i * 0.07, R: (50 + (lv >= 7 ? 16 : 0)) * P.area, dmg: (20 + 7 * lv) * P.might * (lv >= 3 ? 1.3 : 1) * (lv >= 6 ? 1.3 : 1) }); }
 };
 function projSpecial(p, dt) {
+  if (NEWPJ[p.k]) return NEWPJ[p.k](p, dt);
   if (p.k === 'ring') {
     if (p.ph === 0) { p.d += Math.hypot(p.vx, p.vy) * dt; if (p.d >= p.max) { p.ph = 1; p.hit = []; } }
     else { const dx = P.x - p.x, dy = P.y - p.y, d = Math.hypot(dx, dy) || 1; if (d < 22) return true; p.vx = dx / d * 580; p.vy = dy / d * 580; }
@@ -998,7 +1014,7 @@ function projSpecial(p, dt) {
   return boom;
 }
 function drawExtras() {
-  drawEvent();
+  drawEvent(); drawNew();
   for (const w of P.weapons) if (w.id === 'rain' && w.q) for (const s of w.q) {
     const k = Math.max(0, s.d) / 0.9; ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(150,255,210,' + (0.9 - k * 0.5) + ')'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(s.x, s.y, s.R * (1 - Math.min(1, k) * 0.2), 0, TAU); ctx.stroke(); ctx.globalCompositeOperation = 'source-over';
     if (s.d < 0.4) dspr(SPR.sword, s.x, s.y - 300 * (s.d / 0.4), 1, false, Math.PI);
@@ -1117,15 +1133,15 @@ const ACH = [
   { id: 'w8', name: '法宝大成', desc: '把任意法宝升到 8 级', rw: 150, ok: (r) => r && r.w8 },
   { id: 'combo', name: '势不可挡', desc: '单局最高连斩 300', rw: 150, ok: (r) => r && r.streak >= 300 },
   { id: 'rich', name: '财源广进', desc: '累计获得 3000 元宝', rw: 200, ok: () => save.stat.earned >= 3000 },
-  { id: 'maps', name: '踏遍三界', desc: '通关全部 3 张地图', rw: 600, ok: () => save.mapWins[0] && save.mapWins[1] && save.mapWins[2] },
+  { id: 'maps', name: '踏遍三界', desc: '通关全部地图', rw: 600, ok: () => MAPS.every((_, i) => save.mapWins[i]) },
 ];
 function newRun(wid, ch, df, map) {
   ch = ch || 0; df = df || 0; map = map || 0; groundC = pickGround(map); warmFront('hero' + ch); MAPS[map].bosses.forEach(queueWarm);
   G = { T: 0, kills: 0, streak: 0, streakT: 0, sShown: 0, coin: 0, cam: { x: 0, y: 0 }, shake: 0, hitFlash: 0, redFlash: 0, enemies: [], pj: [], eb: [], items: [], pts: [], fx: [], tx: [], banner: null,
     acc: 0, nb: 0, nElite: 75, nEvent: 40, evN: 0, eliteN: 0, boss: null, uid: 0, pend: 0, choices: null, luTitle: '', rerolls: 2, winT: 0, deadT: 0, win: false, hint: 7, rewards: null,
     df: DIFFS[df], dfi: df, ch, map, hpm: DIFFS[df].hp * MAPS[map].hp, maxStreak: 0, bossKills: 0, newAch: [], ev: null, nRev: 35, lastEv: '' };
-  P = { x: 0, y: 0, r: 11, hp: 100, maxhp: 100, lv: 1, xp: 0, need: needXp(1), weapons: [{ id: wid, lv: 1, t: 0.2, ang: 0 }], pas: {}, inv: 0, flip: false, moving: false, step: 0, dead: false, revived: false, ch, chs: ch ? '_' + ch : '', fa: Math.PI / 2 };
-  recalc(); P.hp = P.maxhp; G.cam.x = -VW / 2; G.cam.y = -VH / 2; stick.id = null; G.rc = shuffle(RELICS.slice()).slice(0, 3); state = 'relic';
+  P = { x: 0, y: 0, r: 11, hp: 100, maxhp: 100, lv: 1, xp: 0, need: needXp(1), weapons: [{ id: wid, lv: 1, t: 0.2, ang: 0 }], pas: {}, inv: 0, flip: false, moving: false, step: 0, dead: false, revived: false, ch, chs: ch ? '_' + ch : '', fa: Math.PI / 2, ult: 0, dashCd: 0, dashT: 0, dvx: 0, dvy: 0, syn: {}, synS: '' };
+  calcSyn(true); recalc(); P.hp = P.maxhp; G.cam.x = -VW / 2; G.cam.y = -VH / 2; stick.id = null; G.rc = shuffle(RELICS.slice()).slice(0, 3); state = 'relic';
 }
 function endRun(win) {
   const T = Math.floor(G.T), mp = MAPS[G.map], gain = Math.round((G.coin + Math.floor(T / 10) + Math.floor(G.kills / 20) + (win ? 300 : 0)) * G.df.coin * mp.coin * (P.rel === 'toad' ? 1.5 : 1));
@@ -1160,8 +1176,8 @@ function drawSelect() {
   sec('难度', m, y, cw); y += 20;
   DIFFS.forEach((d, i) => { const un = !d.ok || d.ok(); chip(m + i * (w3 + 6), y, w3, 40, d.name, un ? (i ? '元宝 ×' + d.coin : '') : d.need, sel.df === i, !un, () => { if (un) sel.df = i; }); });
   y += 48; sec('地图', m, y, cw); y += 20;
-  MAPS.forEach((d, i) => { const un = !d.ok || d.ok(); chip(m + i * (w3 + 6), y, w3, 40, d.name, un ? (i ? '元宝 ×' + d.coin : '') : '通关上图解锁', sel.map === i, !un, () => { if (un) { sel.map = i; groundC = pickGround(i); } }); });
-  y += 48; sec('本命法宝', m, y, cw); y += 20; const rows = Math.ceil(WLIST.length / 3), ch = clamp((H - y - 120) / rows - 4, 32, 44);
+  MAPS.forEach((d, i) => { const un = !d.ok || d.ok(); chip(m + (i % 3) * (w3 + 6), y + Math.floor(i / 3) * 44, w3, 40, d.name, un ? (i ? '元宝 ×' + d.coin : '') : '通关上图解锁', sel.map === i, !un, () => { if (un) { sel.map = i; groundC = pickGround(i); } }); });
+  y += 44 * Math.ceil(MAPS.length / 3) + 4; sec('本命法宝', m, y, cw); y += 20; const rows = Math.ceil(WLIST.length / 3), ch = clamp((H - y - 120) / rows - 4, 32, 44);
   WLIST.forEach((id, i) => { const d = WDEF[id], un = save.unlocked[id];
     chip(m + (i % 3) * (w3 + 6), y + Math.floor(i / 3) * (ch + 4), w3, ch, d.ico + ' ' + d.name, un ? '' : '解锁 200', sel.w === id, !un, () => { if (un) sel.w = id; else if (save.coin >= 200) { save.coin -= 200; save.unlocked[id] = 1; persist(); sel.w = id; } }); });
   y += rows * (ch + 4) + 6; txt(WDEF[sel.w].desc[0], W / 2, y + 4, 12, '#9fb0b8', 'center'); const by = Math.min(H - 58, y + 20), bw = Math.min(W * 0.6, 240);
@@ -1276,6 +1292,7 @@ function startEvent(id) {
   G.ev = ev;
 }
 function warnStrike(f) {
+  if (f.boss) { G.fx.push({ t: 'ring', x: f.x, y: f.y, r0: 6, r1: f.r, life: 0.3, max: 0.3, col: '#ff5a3a', w: 4 }); burst(f.x, f.y, '#ff7a3a', 12, 220); shake(4); const ddx = P.x - f.x, ddy = P.y - f.y; if (!P.dead && ddx * ddx + ddy * ddy < (f.r + P.r) * (f.r + P.r)) hurtPlayer(f.dmg); return; }
   bolt(f.x + rnd(-10, 10), f.y - 420, f.x, f.y, '#fff6a0', 0.3); G.fx.push({ t: 'ring', x: f.x, y: f.y, r0: 6, r1: f.r, life: 0.3, max: 0.3, col: '#ffe86a', w: 4 }); burst(f.x, f.y, '#ffe86a', 12, 220); shake(5);
   for (const e of G.enemies) { if (e.dead) continue; const dx = e.x - f.x, dy = e.y - f.y, rr = f.r + e.r; if (dx * dx + dy * dy < rr * rr) hurt(e, e.boss ? 60 : 200, 0, 0, 0); }
   const dx = P.x - f.x, dy = P.y - f.y; if (!P.dead && dx * dx + dy * dy < (f.r + P.r) * (f.r + P.r)) { hurtPlayer(16 + G.T / 30); if (G.ev) G.ev.hit = true; }
@@ -1318,9 +1335,9 @@ function stoneLayer(g, S, pal) {
   }
 }
 // 光照 / 雾气 / 花瓣
-let lightC = null; const mistCs = [], MIST_COL = ['150,200,185', '190,120,225', '170,215,245'], PETAL_COL = ['#ff9ab5', '#ff3a4a', '#9fd8ff'];
+let lightC = null; const mistCs = [], MIST_COL = ['150,200,185', '190,120,225', '170,215,245', '255,130,60', '240,245,255', '60,200,220'], PETAL_COL = ['#ff9ab5', '#ff3a4a', '#9fd8ff', '#ffb050', '#fff4c0', '#8ae8ff'];
 (function () { const n = 512; lightC = makeCanvas(n, n); const g = lightC.getContext('2d'); const gr = g.createRadialGradient(n / 2, n / 2, n * 0.06, n / 2, n / 2, n / 2);
-  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, 'rgba(2,6,10,0.18)'); gr.addColorStop(1, 'rgba(2,6,10,0.7)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); })();
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, 'rgba(2,6,10,0.06)'); gr.addColorStop(1, 'rgba(2,6,10,0.42)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); })();
 function mistOf(i) { if (!mistCs[i]) { const c = makeCanvas(128, 128), g = c.getContext('2d'); g.fillStyle = rgrad(g, 64, 64, 0, 64, [[0, 'rgba(' + MIST_COL[i] + ',0.55)'], [1, 'rgba(' + MIST_COL[i] + ',0)']]); g.fillRect(0, 0, 128, 128); mistCs[i] = c; } return mistCs[i]; }
 const petals = []; for (let i = 0; i < 16; i++) petals.push({ x: Math.random(), y: Math.random(), s: rnd(3, 6), v: rnd(0.04, 0.09), p: rnd(0, 6), r: rnd(0, 6) });
 function drawMist(mi, cx, cy) {
@@ -1616,3 +1633,188 @@ function queueWarm(name) { const m = M3[name]; if (!m) return; for (let f = 0; f
 function warmFront(name) { const m = M3[name]; if (!m) return; const q = []; for (let f = 0; f < (m.frames || 4); f++) for (let d = 0; d < 8; d++) q.push([name, d, f]); warmQ.unshift.apply(warmQ, q); }
 function warmStep() { const w = warmQ.shift(); if (w) spr3(w[0], w[1], w[2]); }
 ['hero0', 'wisp', 'bat', 'jiangshi', 'paper', 'fox', 'lion', 'ox', 'bai', 'horse', 'hei'].forEach(queueWarm);
+
+// ===== 第二批内容：新地图 / 新法宝 / 新功法 / 大招与瞬步 / 共鸣 / 词缀 =====
+(function () {
+  const V = (p, o) => Object.assign({}, p, o);
+  const PF = { base: '#2a1410', lt: 'rgba(210,100,55,0.24)', dk: 'rgba(12,2,0,0.4)', cloud: 'rgba(255,140,60,0.1)', grass: 'rgba(255,120,50,0.4)', flower: 'rgba(255,220,80,0.7)' };
+  const PS = { base: '#26323f', lt: 'rgba(235,245,255,0.26)', dk: 'rgba(10,20,40,0.3)', cloud: 'rgba(255,255,255,0.14)', grass: 'rgba(255,240,200,0.4)', flower: 'rgba(255,230,140,0.7)' };
+  const PD = { base: '#0e2a3a', lt: 'rgba(60,200,220,0.22)', dk: 'rgba(0,10,20,0.4)', cloud: 'rgba(120,230,255,0.1)', grass: 'rgba(90,230,200,0.45)', flower: 'rgba(255,150,170,0.7)' };
+  MAPS.push(
+    { name: '火焰山', hp: 1.8, coin: 2, need: '通关「雪域寒潭」解锁', ok: () => save.mapWins[2], gim: 'lava', tip: '地火喷发，留意红色预警', mix: { fox: 2.5, paper: 2 }, bosses: ['bossZ', 'bossF', 'bossW', 'bossN'], pal: PF,
+      grounds: [PF, V(PF, { style: 'crack', base: '#1e0e0a', glow: 'rgba(255,110,30,0.9)' }), V(PF, { style: 'brick', base: '#2e1a14', lt: 'rgba(210,120,80,0.24)' }), V(PF, { style: 'cobble', base: '#2a1812' })] },
+    { name: '天宫云海', hp: 2.1, coin: 2.4, need: '通关「火焰山」解锁', ok: () => save.mapWins[3], gim: 'wind', tip: '天风猎猎：妖魔更快，经验 +25%', mix: { bat: 3, wisp: 1.5 }, bosses: ['bossT', 'bossW', 'bossF', 'bossB'], pal: PS,
+      grounds: [PS, V(PS, { style: 'brick', base: '#2c3a48', lt: 'rgba(240,248,255,0.26)' }), V(PS, { style: 'meadow', base: '#2a4a46', lt: 'rgba(200,255,230,0.22)' }), V(PS, { style: 'cobble', base: '#30404e' })] },
+    { name: '龙宫海渊', hp: 2.5, coin: 2.8, need: '通关「天宫云海」解锁', ok: () => save.mapWins[4], gim: 'storm', tip: '海眼惊雷，敌我皆伤', mix: { jiangshi: 2, lion: 2 }, bosses: ['bossF', 'bossT', 'bossZ', 'bossD'], pal: PD,
+      grounds: [PD, V(PD, { style: 'cobble', base: '#10303c' }), V(PD, { style: 'crack', base: '#0c2430', glow: 'rgba(80,255,230,0.85)' }), V(PD, { style: 'meadow', base: '#0e3a3a', lt: 'rgba(80,230,190,0.24)' })] }
+  );
+})();
+function ultNeed() { return 100 + 6 * P.lv; }
+function applyAffix(e) {
+  const k = pick(['rage', 'bomb', 'tough']); e.aff = k;
+  if (k === 'rage') { e.affCol = '#ff3a3a'; e.spd *= 1.4; e.hp *= 1.3; e.mhp = e.hp; e.dmg *= 1.2; e.xp *= 2; }
+  else if (k === 'bomb') { e.affCol = '#ff9a3a'; e.xp *= 1.5; }
+  else { e.affCol = '#c0c8d0'; e.hp *= 3; e.mhp = e.hp; e.xp *= 2.5; e.dmg *= 1.1; }
+  showTip('aff', '带光环的妖魔更强：红=狂暴 橙=死亡自爆 灰=厚甲');
+}
+function killHooks(e) {
+  P.ult = Math.min(ultNeed(), P.ult + (e.boss ? 40 : e.elite ? 10 : 1));
+  const v = pl('vamp'); if (v) { P.vk = (P.vk || 0) + 1; if (P.vk >= 13 - 2 * v) { P.vk = 0; P.hp = Math.min(P.maxhp, P.hp + 2); } }
+  if (e.aff === 'bomb') { for (let i = 0; i < 8; i++) ebullet(e.x, e.y, i / 8 * TAU, 170, e.dmg * 0.6, '#ff9a3a'); G.fx.push({ t: 'ring', x: e.x, y: e.y, r0: 8, r1: 70, life: 0.35, max: 0.35, col: '#ff9a3a', w: 4 }); }
+}
+// 共鸣
+function calcSyn(silent) {
+  const L = (id) => { const w = ownedW(id); return w ? w.lv : 0; };
+  const sy = { ts: L('sword') >= 4 && L('thunder') >= 4, fb: L('fire') >= 4 && L('bagua') >= 4, ib: L('ice') >= 4 && L('bell') >= 4, all: P.weapons.filter((w) => w.lv >= 5).length >= 4 };
+  const names = { ts: '雷剑共鸣：飞剑引雷', fb: '火阵共鸣：八卦阵灼烧 +60%', ib: '冰封共鸣：钟声冻结', all: '万法归宗：全伤害 +12%' };
+  const key = Object.keys(sy).filter((k) => sy[k]).join(',');
+  if (!silent && key !== P.synS) { const nw = Object.keys(sy).filter((k) => sy[k] && !(P.syn && P.syn[k])); if (nw.length) banner('法宝共鸣', names[nw[0]], '#ffd45a'); }
+  P.syn = sy; P.synS = key;
+}
+// 地图机制
+function updateMapGimmick(dt) {
+  const m = MAPS[G.map]; if (G.winT > 0) return;
+  if (!G.gb) { G.gb = 1; if (m.tip) banner(m.name, m.tip, '#ffd45a'); }
+  if (m.gim === 'lava' || m.gim === 'storm') {
+    G.gk = (G.gk === undefined ? 6 : G.gk) - dt;
+    if (G.gk <= 0) { G.gk = m.gim === 'lava' ? rnd(5, 7) : rnd(7, 9);
+      for (let i = 0; i < (m.gim === 'lava' ? 3 : 2); i++) { const lf = 1.2 + i * 0.15; G.fx.push(m.gim === 'lava' ? { t: 'warn', boss: 1, x: P.x + rnd(-220, 220), y: P.y + rnd(-220, 220), r: 62, life: lf, max: lf, dmg: 14 + G.T / 25 } : { t: 'warn', x: P.x + rnd(-200, 200), y: P.y + rnd(-200, 200), r: 60, life: lf, max: lf }); } }
+  }
+}
+// 大招 / 瞬步
+function castUlt() {
+  if (state !== 'play' || !G || P.dead || P.ult < ultNeed()) return; P.ult = 0; const dmg = (120 + 25 * P.lv) * P.might;
+  G.fx.push({ t: 'wave', x: P.x, y: P.y, r: 10, max: 760, spd: 1500, dmg, kb: 600, hit: {}, col: '#ffe08a' });
+  const c = G.enemies.filter((e) => !e.dead && Math.abs(e.x - P.x) < VW && Math.abs(e.y - P.y) < VH); shuffle(c);
+  for (let i = 0; i < Math.min(10, c.length); i++) { bolt(c[i].x, c[i].y - 420, c[i].x, c[i].y, '#fff6a0', 0.35); hurt(c[i], dmg * 0.8, 0, 0, 0); }
+  G.eb.length = 0; P.inv = Math.max(P.inv, 1.2); shake(24); vib(true); sfx('ult'); banner('天罡诛邪', '万邪俯首', '#ffe08a'); G.redFlash = 0;
+}
+function castDash() {
+  if (state !== 'play' || !G || P.dead || P.dashCd > 0) return; let [ix, iy] = moveVec(); if (!ix && !iy) { ix = Math.cos(P.fa); iy = Math.sin(P.fa); } const l = Math.hypot(ix, iy) || 1, v = 700 + 80 * pl('dash');
+  P.dvx = ix / l * v; P.dvy = iy / l * v; P.dashT = 0.17; P.inv = Math.max(P.inv, 0.4); P.dashCd = Math.max(1.2, 3.2 - 0.4 * pl('dash')); sfx('dash'); burst(P.x, P.y, '#9fe8ff', 12, 180);
+}
+SFX.dash = () => { noise(0.12, 0.12, 3000); tone(500, 0.12, 'triangle', 0.1, 900); };
+SFX.ult = () => { noise(0.6, 0.35, 2500); tone(110, 0.7, 'sawtooth', 0.25, 40); [523, 784, 1046].forEach((f, i) => tone(f, 0.4, 'triangle', 0.14, null, i * 0.08)); };
+if (!WX) window.addEventListener('keydown', (e) => { if (state !== 'play' || !G) return; if (e.code === 'Space') { castDash(); e.preventDefault(); } else if (e.key.toLowerCase() === 'e') castUlt(); });
+function drawSkillBtns() {
+  if (state !== 'play') return;
+  const mkb = (cx, cy, r, cb) => buttons.push({ x: cx - r, y: cy - r, w: r * 2, h: r * 2, cb });
+  const ub = Math.max(H * 0.2, 150) > 0 ? H - 150 : H - 150, ux = W - 54, uy = ub, dx = W - 128, dy = H - 98, rdy = P.ult >= ultNeed();
+  mkb(ux, uy, 38, castUlt); mkb(dx, dy, 32, castDash);
+  ctx.save();
+  // 大招
+  if (rdy) { ctx.globalCompositeOperation = 'lighter'; drawGlow(ux, uy, 62, '#ffd45a', 0.55 + 0.25 * Math.sin(menuT * 8)); ctx.globalCompositeOperation = 'source-over'; }
+  ctx.beginPath(); ctx.arc(ux, uy, 34, 0, TAU); ctx.fillStyle = rdy ? '#8a1f1f' : 'rgba(10,16,22,0.78)'; ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.beginPath(); ctx.arc(ux, uy, 34, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = rdy ? '#ffd45a' : '#6ab0ff'; ctx.beginPath(); ctx.arc(ux, uy, 34, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, P.ult / ultNeed())); ctx.stroke();
+  txt('诛', ux, uy + 1, 26, rdy ? '#ffe9a8' : '#8fa0aa', 'center', '#000');
+  // 瞬步
+  const rd = P.dashCd <= 0; ctx.beginPath(); ctx.arc(dx, dy, 28, 0, TAU); ctx.fillStyle = 'rgba(10,16,22,0.78)'; ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.beginPath(); ctx.arc(dx, dy, 28, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = rd ? '#9fe8ff' : '#556'; ctx.beginPath(); ctx.arc(dx, dy, 28, -Math.PI / 2, -Math.PI / 2 + TAU * (rd ? 1 : 1 - P.dashCd / 3.2)); ctx.stroke();
+  txt('闪', dx, dy + 1, 22, rd ? '#dff8ff' : '#778', 'center', '#000');
+  ctx.restore();
+}
+// 新功法
+Object.assign(PDEF, {
+  vamp: { name: '噬魂珠', ico: '噬', col: '#c04aff', desc: '斩杀妖魔回复生命，等级越高越快' },
+  thorn: { name: '荆棘甲', ico: '棘', col: '#ff9a5a', desc: '受击时释放冲击波' },
+  critd: { name: '破军诀', ico: '破', col: '#ff5a7a', desc: '暴击伤害 +30%' },
+  luck: { name: '福缘', ico: '福', col: '#ffd45a', desc: '元宝、蟠桃、聚灵掉落更多' },
+  rage: { name: '狂战血脉', ico: '狂', col: '#ff4a4a', desc: '生命低于一半时伤害 +15%' },
+  dash: { name: '凌波步', ico: '凌', col: '#9fe8ff', desc: '瞬步冷却 -0.4 秒，距离更远' },
+});
+PLIST.push('vamp', 'thorn', 'critd', 'luck', 'rage', 'dash');
+// 新法宝
+Object.assign(WDEF, {
+  lotus: { name: '青莲剑歌', ico: '莲', col: '#8fe8ff', desc: ['剑气斩出，穿透一线', '剑气 +1', '伤害 +30%', '剑气更长更宽', '伤害 +30%', '剑气 +1', '冷却缩短', '大成：四向剑气交织'] },
+  tal: { name: '追魂符', ico: '符', col: '#ffe27a', desc: ['符箓飞出，追踪敌人', '符 +1', '伤害 +30%', '符 +1', '追踪更灵，命中爆裂', '符 +2', '伤害 +30%', '大成：符 +2，爆裂更大'] },
+  poison: { name: '腐骨毒雾', ico: '毒', col: '#7aff5a', desc: ['抛出毒瓶，留下毒雾', '毒雾范围 +15%', '伤害 +30%', '毒瓶 +1', '毒雾持续更久', '伤害 +30%', '毒瓶 +1', '大成：毒雾扩散，伤害大增'] },
+  flag: { name: '聚魂幡', ico: '幡', col: '#c07aff', desc: ['布下幡阵，吸聚妖魔后爆裂', '吸力范围 +10%', '爆裂伤害 +30%', '冷却缩短', '持续时间 +1 秒', '爆裂伤害 +30%', '双幡齐立', '大成：爆裂范围大增'] },
+  pet: { name: '灵狐守护', ico: '狐', col: '#ff9ac8', desc: ['灵狐一只，自动扑咬', '灵狐 +1', '伤害 +30%', '扑击更快', '灵狐 +1', '伤害 +30%', '灵狐 +1', '大成：灵狐 +2'] },
+});
+WLIST.push('lotus', 'tal', 'poison', 'flag', 'pet');
+const NEWPJ = {
+  beam(p) {
+    for (const e of G.enemies) { if (e.dead || p.hit.indexOf(e.id) >= 0) continue; const dx = e.x - p.x, dy = e.y - p.y, rr = e.r + p.r; if (dx * dx + dy * dy > rr * rr) continue; p.hit.push(e.id); const d = Math.sqrt(dx * dx + dy * dy) || 1; hurt(e, p.dmg, dx / d, dy / d, 90); burst(e.x, e.y, '#9fe8ff', 3, 120); }
+    return p.life <= 0;
+  },
+  tal(p, dt) {
+    const t = nearest(p.x, p.y, 600);
+    if (t) { const a = Math.atan2(t.y - p.y, t.x - p.x); p.vx += Math.cos(a) * p.hom * dt; p.vy += Math.sin(a) * p.hom * dt; }
+    const m = 420 / (Math.hypot(p.vx, p.vy) || 1); p.vx *= m; p.vy *= m; p.rot = Math.atan2(p.vy, p.vx);
+    for (const e of G.enemies) { if (e.dead) continue; const dx = e.x - p.x, dy = e.y - p.y, rr = e.r + p.r; if (dx * dx + dy * dy > rr * rr) continue;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1; hurt(e, p.dmg, dx / d, dy / d, 60); burst(p.x, p.y, '#ffe27a', 4, 140);
+      if (p.expl) { G.fx.push({ t: 'ring', x: p.x, y: p.y, r0: 6, r1: p.expl, life: 0.25, max: 0.25, col: '#ffe27a', w: 3 });
+        for (const o of G.enemies) { if (o.dead || o === e) continue; const ox = o.x - p.x, oy = o.y - p.y, r2 = p.expl + o.r; if (ox * ox + oy * oy < r2 * r2) hurt(o, p.dmg * 0.6, 0, 0, 0); } }
+      return true; }
+    return p.life <= 0;
+  },
+  pbot(p) {
+    if (p.life > 0) return false; sfx('boom'); burst(p.x, p.y, '#8aff6a', 14, 200);
+    G.fx.push({ t: 'zone', x: p.x, y: p.y, r: p.R, life: p.dur, tick: 0.1, dmg: p.dmg, col: '#7aff5a', pc: '#8aff6a', slow: 0.65 }); return true;
+  },
+};
+const NEWDRAW = {
+  beam(p) { ctx.globalCompositeOperation = 'lighter'; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.ang); ctx.strokeStyle = 'rgba(150,240,255,0.9)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(-p.r * 0.9, 0, p.r * 1.7, -1.0, 1.0); ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.restore(); drawGlow(p.x, p.y, p.r * 1.8, '#6ae0ff', 0.45); ctx.globalCompositeOperation = 'source-over'; },
+  tal(p) { ctx.globalCompositeOperation = 'lighter'; drawGlow(p.x, p.y, 20, '#ffd45a', 0.6); ctx.globalCompositeOperation = 'source-over'; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot || 0); ctx.fillStyle = '#ffe27a'; ctx.fillRect(-8, -4.5, 16, 9); ctx.strokeStyle = '#c8261f'; ctx.lineWidth = 1.5; ctx.strokeRect(-8, -4.5, 16, 9); ctx.fillStyle = '#c8261f'; ctx.fillRect(-3, -3, 2, 6); ctx.fillRect(1, -3, 2, 6); ctx.restore(); },
+  pbot(p) { ctx.globalCompositeOperation = 'lighter'; drawGlow(p.x, p.y, 24, '#7aff5a', 0.9); drawGlow(p.x, p.y, 10, '#fff', 1); ctx.globalCompositeOperation = 'source-over'; },
+};
+const near = (r) => G.enemies.filter((e) => !e.dead && (e.x - P.x) * (e.x - P.x) + (e.y - P.y) * (e.y - P.y) < r * r);
+WUPD.lotus = (w, dt) => {
+  w.t -= dt; if (w.t > 0) return; const lv = w.lv, t = nearest(P.x, P.y, 520); if (!t) { w.t = 0.3; return; }
+  w.t = (2.2 - 0.09 * lv) * P.cdMul; const n = [1, 2, 2, 2, 2, 3, 3, 3][lv - 1], a0 = Math.atan2(t.y - P.y, t.x - P.x), dmg = (30 + 10 * lv) * P.might * (lv >= 3 ? 1.3 : 1) * (lv >= 5 ? 1.3 : 1), big = lv >= 4 ? 1.4 : 1;
+  const dirs = []; for (let i = 0; i < n; i++) dirs.push(a0 + (i - (n - 1) / 2) * 0.4); if (lv >= 8) for (let k = 1; k < 4; k++) dirs.push(a0 + k * Math.PI / 2);
+  for (const a of dirs) G.pj.push({ k: 'beam', x: P.x, y: P.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 18 * big * Math.max(1, P.area * 0.9), dmg, life: 0.85 * (lv >= 4 ? 1.25 : 1), hit: [], ang: a });
+};
+WUPD.tal = (w, dt) => {
+  w.t -= dt; if (w.t > 0) return; const lv = w.lv; if (!nearest(P.x, P.y, 520)) { w.t = 0.3; return; } w.t = (1.7 - 0.05 * lv) * P.cdMul; const n = [2, 3, 3, 4, 4, 6, 6, 8][lv - 1];
+  for (let i = 0; i < n; i++) { const a = rnd(0, TAU); G.pj.push({ k: 'tal', x: P.x, y: P.y, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, r: 9, life: 3, hom: lv >= 5 ? 4500 : 2800, dmg: (13 + 4 * lv) * P.might * (lv >= 3 ? 1.3 : 1) * (lv >= 7 ? 1.3 : 1), expl: lv >= 5 ? (38 + (lv >= 8 ? 22 : 0)) * P.area : 0 }); }
+};
+WUPD.poison = (w, dt) => {
+  w.t -= dt; if (w.t > 0) return; const lv = w.lv, c = near(380); if (!c.length) { w.t = 0.4; return; } shuffle(c); w.t = (3.0 - 0.1 * lv) * P.cdMul; const n = [1, 1, 1, 2, 2, 2, 3, 4][lv - 1];
+  for (let i = 0; i < n; i++) { const t = c[i % c.length], a = Math.atan2(t.y - P.y, t.x - P.x), dd = Math.hypot(t.x - P.x, t.y - P.y);
+    G.pj.push({ k: 'pbot', x: P.x, y: P.y, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, r: 8, life: Math.max(0.15, dd / 320), R: (62 + (lv >= 2 ? 10 : 0) + (lv >= 8 ? 24 : 0)) * P.area, dur: 3 + (lv >= 5 ? 1.5 : 0) + (lv >= 8 ? 1 : 0), dmg: (7 + 2.4 * lv) * P.might * (lv >= 3 ? 1.3 : 1) * (lv >= 6 ? 1.3 : 1) * (lv >= 8 ? 1.4 : 1) }); }
+};
+WUPD.flag = (w, dt) => {
+  w.holes = w.holes || [];
+  for (let i = w.holes.length - 1; i >= 0; i--) {
+    const h = w.holes[i]; h.t += dt;
+    for (const e of G.enemies) { if (e.dead) continue; const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 1; if (d > h.R) continue; const s = Math.min(d, (e.boss ? 40 : e.elite ? 90 : 190) * dt); e.x += dx / d * s; e.y += dy / d * s; }
+    if (h.t >= h.dur) {
+      G.fx.push({ t: 'ring', x: h.x, y: h.y, r0: 10, r1: h.bR, life: 0.4, max: 0.4, col: '#c07aff', w: 6 }); burst(h.x, h.y, '#c07aff', 24, 300); shake(8); sfx('boom');
+      for (const e of G.enemies) { if (e.dead) continue; const dx = e.x - h.x, dy = e.y - h.y, rr = h.bR + e.r; if (dx * dx + dy * dy < rr * rr) { const d = Math.sqrt(dx * dx + dy * dy) || 1; hurt(e, h.dmg, dx / d, dy / d, 220); } }
+      w.holes.splice(i, 1);
+    }
+  }
+  w.t -= dt; if (w.t > 0) return; const lv = w.lv, c = near(400); if (!c.length) { w.t = 0.4; return; } shuffle(c); w.t = (7.0 - 0.25 * lv) * P.cdMul;
+  const smp = c.slice(0, 25); let best = smp[0], bn = -1; for (const a of smp) { let k = 0; for (const o of c) { const dx = o.x - a.x, dy = o.y - a.y; if (dx * dx + dy * dy < 100 * 100) k++; } if (k > bn) { bn = k; best = a; } }
+  const spots = [best]; if (lv >= 7 && c.length > 1) spots.push(c[c.length - 1] === best ? c[0] : c[c.length - 1]);
+  for (const t of spots) w.holes.push({ x: t.x, y: t.y, t: 0, dur: 2.2 + (lv >= 5 ? 1 : 0), R: (110 + 10 * lv * (lv >= 2 ? 1 : 0)) * P.area, bR: 70 * (lv >= 8 ? 1.7 : 1) * P.area, dmg: (60 + 18 * lv) * P.might * (lv >= 3 ? 1.3 : 1) * (lv >= 6 ? 1.3 : 1) });
+};
+WUPD.pet = (w, dt) => {
+  w.pets = w.pets || []; const lv = w.lv, n = [1, 2, 2, 2, 3, 3, 4, 6][lv - 1], dmg = (14 + 5 * lv) * P.might * (lv >= 3 ? 1.3 : 1) * (lv >= 6 ? 1.3 : 1);
+  while (w.pets.length < n) w.pets.push({ x: P.x, y: P.y, st: 'orbit', cd: rnd(0.2, 1), tgt: null, a: 0, dt: 0 });
+  w.pets.forEach((p, i) => {
+    const mv = (tx, ty, sp) => { const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy) || 1, s = Math.min(d, sp * dt); p.x += dx / d * s; p.y += dy / d * s; p.a = Math.atan2(dy, dx); return d; };
+    p.cd -= dt;
+    if (p.st === 'orbit') { const a = i * TAU / n + G.T * 2; mv(P.x + Math.cos(a) * 54, P.y + Math.sin(a) * 54, 420);
+      if (p.cd <= 0) { const t = nearest(p.x, p.y, 300); if (t) { p.st = 'dash'; p.tgt = t; p.dt = 0; } else p.cd = 0.3; } }
+    else if (p.st === 'dash') { p.dt += dt; const t = p.tgt; if (!t || t.dead || p.dt > 1.2) { p.st = 'back'; }
+      else { const d = mv(t.x, t.y, 640); if (d < t.r + 12) { const dx = t.x - p.x, dy = t.y - p.y, l = Math.hypot(dx, dy) || 1; hurt(t, dmg, dx / l, dy / l, 140); burst(t.x, t.y, '#ff9ac8', 5, 160); if (lv >= 8) G.fx.push({ t: 'ring', x: t.x, y: t.y, r0: 6, r1: 50, life: 0.25, max: 0.25, col: '#ff9ac8', w: 3 }); p.st = 'back'; p.cd = (1.2 - 0.07 * lv) * P.cdMul; } } }
+    else { if (mv(P.x, P.y, 560) < 64) p.st = 'orbit'; }
+  });
+};
+function drawNew() {
+  for (const w of P.weapons) {
+    if (w.id === 'flag' && w.holes) for (const h of w.holes) {
+      const k = h.t / h.dur; ctx.fillStyle = rgrad(ctx, h.x, h.y, 0, h.R * 0.7, [[0, 'rgba(8,0,18,0.9)'], [0.6, 'rgba(60,20,110,0.45)'], [1, 'rgba(90,30,150,0)']]); ctx.beginPath(); ctx.arc(h.x, h.y, h.R * 0.7, 0, TAU); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(200,140,255,' + (0.5 + 0.4 * k) + ')'; ctx.lineWidth = 2.5;
+      for (let j = 0; j < 3; j++) { const r = h.R * (0.25 + 0.22 * j) * (1 - 0.15 * k), a = h.t * (5 - j) + j * 2; ctx.beginPath(); ctx.arc(h.x, h.y, r, a, a + 2.2); ctx.stroke(); } ctx.globalCompositeOperation = 'source-over';
+    }
+    if (w.id === 'pet' && w.pets) for (const p of w.pets) {
+      ctx.globalCompositeOperation = 'lighter'; drawGlow(p.x, p.y, 26, '#ff9ac8', 0.55); ctx.globalCompositeOperation = 'source-over';
+      dspr(spr3('fox', faceDir(p.a), Math.floor(G.T * 8) % 4), p.x, p.y - 4, 0.4, false, 0, 0.95);
+    }
+  }
+}
