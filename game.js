@@ -667,7 +667,7 @@ function update(dt) {
   G.T += dt; if (G.T > 0.6) showTip('move', '拖动屏幕移动，法宝会自动攻击');
   if (G.tip) { G.tip.t += dt; if (G.tip.t > G.tip.max) G.tip = null; }
   if (P.dead) { G.deadT -= dt; updateFx(dt); G.shake *= Math.pow(0.001, dt); if (G.deadT <= 0) endRun(false); return; }
-  const [ix, iy] = moveVec(); P.moving = ix !== 0 || iy !== 0; P.x += ix * P.spd * dt; P.y += iy * P.spd * dt; if (ix) P.flip = ix < 0; if (P.moving) P.step += dt;
+  const [ix, iy] = moveVec(); P.moving = ix !== 0 || iy !== 0; if (P.moving) P.fa = Math.atan2(iy, ix); P.x += ix * P.spd * dt; P.y += iy * P.spd * dt; if (ix) P.flip = ix < 0; if (P.moving) P.step += dt;
   P.hp = Math.min(P.maxhp, P.hp + P.regen * dt); P.inv -= dt; G.hint -= dt; G.hitFlash -= dt; G.redFlash -= dt;
   if (G.streakT > 0) { G.streakT -= dt; if (G.streakT <= 0) { G.streak = 0; G.sShown = 0; } }
   if (G.sShown < STREAKS.length && G.streak >= STREAKS[G.sShown][0]) { banner(STREAKS[G.sShown][1], '连斩 ' + G.streak, '#ffb03a'); G.sShown++; }
@@ -688,6 +688,7 @@ function drawEnemy(e, cx, cy) {
   if (e.x < cx - 80 || e.x > cx + VW + 80 || e.y < cy - 80 || e.y > cy + VH + 80) return;
   const d = e.d; let s = SPR[d.spr], y = e.y, flip = P.x < e.x;
   if (e.type === 'bat') s = SPR[Math.floor(e.t * 10) % 2 ? 'bat1' : 'bat0']; else if (e.type === 'wisp') y += Math.sin(e.t * 6) * 3; else if (e.type === 'jiangshi') y -= (e.hop || 0) * 8;
+  const m3 = M3[d.spr]; if (m3) { const fr = e.type === 'jiangshi' ? Math.floor(((e.t * 4 / TAU) % 1) * 4) % 4 : Math.floor(e.t * Math.max(3, e.spd / 14)) % 4; s = spr3(d.spr, faceDir(Math.atan2(P.y - e.y, P.x - e.x)), fr); flip = false; y = e.y; }
   dspr(SPR.shadow, e.x, e.y + e.r * 0.8, e.r / 14 * 1.3, false, 0, 0.9);
   if (e.boss && e.st === 'tele') {
     const k = 1 - e.pt / 0.9; ctx.globalCompositeOperation = 'lighter';
@@ -695,7 +696,7 @@ function drawEnemy(e, cx, cy) {
     else drawGlow(e.x, e.y, e.r * (1.5 + k * 1.5), e.col, 0.5 * k + 0.2);
     ctx.globalCompositeOperation = 'source-over';
   }
-  let sc = d.sc; if (e.boss) sc *= 1 + Math.sin(e.t * 3) * 0.03;
+  let sc = (m3 && m3.sc) || d.sc; if (e.boss) sc *= 1 + Math.sin(e.t * 3) * 0.03;
   dspr(s, e.x, y - e.r * 0.3, sc, flip, 0, 1, e.flash > 0);
   if ((e.elite || e.boss) && !e.boss) { const w = 44; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(e.x - w / 2, e.y - e.r - 20, w, 5); ctx.fillStyle = '#e8453a'; ctx.fillRect(e.x - w / 2, e.y - e.r - 20, w * Math.max(0, e.hp / e.mhp), 5); }
 }
@@ -716,7 +717,7 @@ function renderWorld() {
   if (!P.dead) {
     const blink = P.inv > 0 && Math.floor(P.inv * 20) % 2 === 0; dspr(SPR.shadow, P.x, P.y + 20, 1.1, false, 0, 0.9);
     const bob = P.moving ? Math.abs(Math.sin(P.step * 12)) * -3 : Math.sin(menuT * 3) * 1.2;
-    dspr(SPR[(Math.floor(P.step * 8) % 2 ? 'p1' : 'p0') + P.chs], P.x, P.y + bob - 6, 0.7, P.flip, 0, blink ? 0.45 : 1);
+    dspr(spr3('hero' + P.ch, faceDir(P.fa), P.moving ? Math.floor(P.step * 7) % 4 : 0), P.x, P.y + bob - 9, 0.68, false, 0, blink ? 0.45 : 1);
   }
   drawFxBack(sw);
   ctx.globalCompositeOperation = 'lighter';
@@ -840,13 +841,13 @@ if (WX) {
     if (state === 'relic' && G.rc && '123'.indexOf(k) >= 0 && G.rc[+k - 1]) pickRelic(G.rc[+k - 1]); });
   window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener('blur', () => { if (state === 'play') state = 'pause'; });
-  window.__dbg = { update, startEvent, get G() { return G; }, get P() { return P; }, setState: (s) => { state = s; }, newRun, save, ET, spawnEnemy, get state() { return state; } };
+  window.__dbg = { update, startEvent, spr3, get M3() { return M3; }, get G() { return G; }, get P() { return P; }, setState: (s) => { state = s; }, newRun, save, ET, spawnEnemy, get state() { return state; } };
 }
 // ===== 主循环 =====
 let last = Date.now();
 function frame() {
   const now = Date.now(), raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; perfCheck(raw);
-  try { update(dt); render(); } catch (err) { console.error(err); if (!WX) window.__err = String(err && err.stack || err); }
+  try { update(dt); render(); if (raw < 0.024) warmStep(); } catch (err) { console.error(err); if (!WX) window.__err = String(err && err.stack || err); }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1075,11 +1076,11 @@ const ACH = [
   { id: 'maps', name: '踏遍三界', desc: '通关全部 3 张地图', rw: 600, ok: () => save.mapWins[0] && save.mapWins[1] && save.mapWins[2] },
 ];
 function newRun(wid, ch, df, map) {
-  ch = ch || 0; df = df || 0; map = map || 0; groundC = groundOf(map);
+  ch = ch || 0; df = df || 0; map = map || 0; groundC = groundOf(map); warmFront('hero' + ch); MAPS[map].bosses.forEach(queueWarm);
   G = { T: 0, kills: 0, streak: 0, streakT: 0, sShown: 0, coin: 0, cam: { x: 0, y: 0 }, shake: 0, hitFlash: 0, redFlash: 0, enemies: [], pj: [], eb: [], items: [], pts: [], fx: [], tx: [], banner: null,
     acc: 0, nb: 0, nElite: 75, nEvent: 40, evN: 0, eliteN: 0, boss: null, uid: 0, pend: 0, choices: null, luTitle: '', rerolls: 2, winT: 0, deadT: 0, win: false, hint: 7, rewards: null,
     df: DIFFS[df], dfi: df, ch, map, hpm: DIFFS[df].hp * MAPS[map].hp, maxStreak: 0, bossKills: 0, newAch: [], ev: null, nRev: 35, lastEv: '' };
-  P = { x: 0, y: 0, r: 11, hp: 100, maxhp: 100, lv: 1, xp: 0, need: needXp(1), weapons: [{ id: wid, lv: 1, t: 0.2, ang: 0 }], pas: {}, inv: 0, flip: false, moving: false, step: 0, dead: false, revived: false, ch, chs: ch ? '_' + ch : '' };
+  P = { x: 0, y: 0, r: 11, hp: 100, maxhp: 100, lv: 1, xp: 0, need: needXp(1), weapons: [{ id: wid, lv: 1, t: 0.2, ang: 0 }], pas: {}, inv: 0, flip: false, moving: false, step: 0, dead: false, revived: false, ch, chs: ch ? '_' + ch : '', fa: Math.PI / 2 };
   recalc(); P.hp = P.maxhp; G.cam.x = -VW / 2; G.cam.y = -VH / 2; stick.id = null; G.rc = shuffle(RELICS.slice()).slice(0, 3); state = 'relic';
 }
 function endRun(win) {
@@ -1337,11 +1338,11 @@ function drawPlayer(g, st, pal) {
   g.strokeStyle = '#b0503a'; g.lineWidth = 1; g.beginPath(); g.arc(0, -5.2, 1.6, 0.2, Math.PI - 0.2); g.stroke();
 }
 // 所有模型统一后处理：受光面高光 + 背光面暗部 + 竖向明暗 + 描边
-function finishSpr(s, outline) {
+function finishSpr(s, outline, nobevel) {
   try {
     const c = s.c, g = c.getContext('2d'), w = c.width, h = c.height, id = g.getImageData(0, 0, w, h), d = id.data, a = new Uint8Array(w * h), b = new Uint8Array(w * h), k = Math.round(SS * 1.6);
     for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3] > 170 ? 1 : 0;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!nobevel) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (!a[y * w + x]) continue; const i = (y * w + x) * 4, f = 1.1 - 0.22 * (y / h); let r = d[i] * f, gg = d[i + 1] * f, bb = d[i + 2] * f;
       const lit = (y - k < 0 || x - k < 0 || !a[(y - k) * w + x - k]), dark = (y + k >= h || x + k >= w || !a[(y + k) * w + x + k]);
       if (lit) { r += (255 - r) * 0.4; gg += (255 - gg) * 0.4; bb += (255 - bb) * 0.4; } else if (dark) { r *= 0.7; gg *= 0.7; bb *= 0.74; }
@@ -1408,3 +1409,161 @@ function drawCard(x, y, w, h, c, i, cb) {
   txt(c.desc, x + 88, y + h * 0.68, 14, '#cfdee6', 'left'); txt(String(i + 1), x + w - 16, y + h - 16, 12, 'rgba(255,255,255,0.35)', 'right');
 }
 finishSprites();
+
+// ===== 3D 建模：低面数网格 + 软件光栅化，按需渲染 8 方向 × 4 帧精灵 =====
+const S3 = 2, M3 = {}, CAM = { th: 0.62 };
+const hexRGB = (h) => { if (Array.isArray(h)) return h; const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const E = (rx, ry, rz, p, c, o) => Object.assign({ k: 'ell', d: [rx, ry, rz], p, c }, o);
+const Cy = (r1, r2, h, p, c, o) => Object.assign({ k: 'cyl', d: [r1, r2, h], p, c }, o);
+const Bx = (w, h, d, p, c, o) => Object.assign({ k: 'box', d: [w, h, d], p, c }, o);
+function rotP(v, r) {
+  let [x, y, z] = v; if (r[2]) { const c = Math.cos(r[2]), s = Math.sin(r[2]); [x, y] = [x * c - y * s, x * s + y * c]; }
+  if (r[0]) { const c = Math.cos(r[0]), s = Math.sin(r[0]); [y, z] = [y * c - z * s, y * s + z * c]; }
+  if (r[1]) { const c = Math.cos(r[1]), s = Math.sin(r[1]); [x, z] = [x * c + z * s, -x * s + z * c]; } return [x, y, z];
+}
+function meshOf(pt) {
+  const rot = pt.rot || [0, 0, 0], pos = pt.p || [0, 0, 0], col = hexRGB(pt.c), faces = [], L = [], seg = pt.seg || 10;
+  const T = (v) => { const r = rotP(v, rot); return [r[0] + pos[0], r[1] + pos[1], r[2] + pos[2]]; };
+  const add = (vs, n) => { const w = vs.map(T); let nn; if (n) nn = rotP(n, rot); else {
+      const a = w[0], b = w[1], c = w[2], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; nn = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+      const cx = w.reduce((s, q) => s + q[0], 0) / w.length - pos[0], cy = w.reduce((s, q) => s + q[1], 0) / w.length - pos[1], cz = w.reduce((s, q) => s + q[2], 0) / w.length - pos[2]; if (nn[0] * cx + nn[1] * cy + nn[2] * cz < 0) nn = [-nn[0], -nn[1], -nn[2]]; }
+    const l = Math.hypot(nn[0], nn[1], nn[2]) || 1; faces.push({ v: w, n: [nn[0] / l, nn[1] / l, nn[2] / l], c: col, e: pt.e, g: pt.g, b: pt.b || 0 }); };
+  if (pt.k === 'ell') { const [rx, ry, rz] = pt.d, R = pt.rings || 7, N = pt.seg || 12, q = (i, j) => { const t = Math.PI * i / R, f = TAU * j / N; return [rx * Math.sin(t) * Math.cos(f), ry * Math.cos(t), rz * Math.sin(t) * Math.sin(f)]; };
+    for (let i = 0; i < R; i++) for (let j = 0; j < N; j++) { const a = q(i, j), b = q(i + 1, j), c = q(i + 1, j + 1), d = q(i, j + 1), m = [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4];
+      add(i === 0 ? [a, b, c] : i === R - 1 ? [a, b, d] : [a, b, c, d], [m[0] / (rx * rx), m[1] / (ry * ry), m[2] / (rz * rz)]); } }
+  else if (pt.k === 'cyl') { const [r1, r2, h] = pt.d, q = (j, top) => { const f = TAU * j / seg, r = top ? r2 : r1; return [r * Math.cos(f), top ? h / 2 : -h / 2, r * Math.sin(f)]; };
+    for (let j = 0; j < seg; j++) { const a = q(j, 0), b = q(j + 1, 0), c = q(j + 1, 1), d = q(j, 1); add(r2 < 0.01 ? [a, b, d] : [a, b, c, d]); }
+    const cap = (top) => { const r = top ? r2 : r1; if (r < 0.01) return; const vs = []; for (let j = 0; j < seg; j++) vs.push(q(j, top)); add(vs, [0, top ? 1 : -1, 0]); }; cap(1); cap(0); }
+  else if (pt.k === 'box') { const [w, h, d] = pt.d, x = w / 2, y = h / 2, z = d / 2, V = [[-x, -y, -z], [x, -y, -z], [x, y, -z], [-x, y, -z], [-x, -y, z], [x, -y, z], [x, y, z], [-x, y, z]];
+    [[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6], [0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4]].forEach((f) => add(f.map((i) => V[i]))); }
+  return faces;
+}
+function render3(faces, yaw, g, sz, yc, rim) {
+  const ca = Math.cos(yaw), sa = Math.sin(yaw), ct = Math.cos(CAM.th), st = Math.sin(CAM.th), out = [], Lx = -0.45, Ly = 0.78, Lz = 0.55, k = S3, cx = sz * S3 / 2, cy = sz * S3 / 2;
+  for (const f of faces) {
+    const nx = f.n[0] * ca + f.n[2] * sa, ny = f.n[1], nz = -f.n[0] * sa + f.n[2] * ca, facing = ny * st + nz * ct; if (facing < -0.04) continue;
+    let d = 0; const pts = f.v.map((v) => { const x = v[0] * ca + v[2] * sa, z = -v[0] * sa + v[2] * ca, y = v[1]; d += y * st + z * ct; return [cx + x * k, cy + (-(y - yc) * ct + z * st) * k]; });
+    let r = f.c[0], gg = f.c[1], b = f.c[2];
+    if (!f.e) { const df = Math.max(0, nx * Lx + ny * Ly + nz * Lz); let lum = 0.46 + 0.74 * df + 0.1 * ny; lum = lum * 0.55 + (Math.round(lum * 3) / 3) * 0.45; const rm = Math.pow(Math.max(0, 1 - facing), 2.2) * 0.22;
+      r = r * lum + (rim ? rim[0] * rm : 0); gg = gg * lum + (rim ? rim[1] * rm : 0); b = b * lum + (rim ? rim[2] * rm : 0);
+      if (f.g) { const hx = Lx, hy = Ly + st, hz = Lz + ct, hl = Math.hypot(hx, hy, hz), sp = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hl), 22) * 0.7; r += 255 * sp; gg += 255 * sp; b += 255 * sp; } }
+    out.push({ pts, d: d / f.v.length + f.b, col: 'rgb(' + Math.min(255, r | 0) + ',' + Math.min(255, gg | 0) + ',' + Math.min(255, b | 0) + ')' });
+  }
+  out.sort((a, b) => a.d - b.d); g.lineJoin = 'round'; g.lineWidth = 1.2;
+  for (const q of out) { g.beginPath(); g.moveTo(q.pts[0][0], q.pts[0][1]); for (let i = 1; i < q.pts.length; i++) g.lineTo(q.pts[i][0], q.pts[i][1]); g.closePath(); g.fillStyle = q.col; g.fill(); g.strokeStyle = q.col; g.stroke(); }
+}
+function spr3(name, dir, fr) {
+  const m = M3[name], key = dir + '_' + fr; m.cache = m.cache || {}; if (m.cache[key]) return m.cache[key];
+  const ph = fr / (m.frames || 4); m.faces = m.faces || {}; if (!m.faces[fr]) { m.faces[fr] = []; m.build(ph).forEach((p) => { meshOf(p).forEach((f) => m.faces[fr].push(f)); }); }
+  const c = makeCanvas(m.sz * S3, m.sz * S3), g = c.getContext('2d'); if (m.glow) { g.fillStyle = rgrad(g, c.width / 2, c.height / 2, 0, c.width / 2, [[0, m.glow], [1, 'rgba(0,0,0,0)']]); g.fillRect(0, 0, c.width, c.height); }
+  render3(m.faces[fr], dir * Math.PI / 4, g, m.sz, m.yc == null ? 30 : m.yc, m.rim); const s = { c, sz: m.sz, f: null }; finishSpr(s, true, true); return m.cache[key] = s;
+}
+const faceDir = (ang) => ((Math.round((Math.PI / 2 - ang) / (Math.PI / 4)) % 8) + 8) % 8;
+
+// ===== 人形模型工具 + 主角 / 僵尸 / 纸人 =====
+function human(o, p) {
+  const s = Math.sin(p * TAU), hop = o.hop ? Math.max(0, s) * 7 : 0, bob = o.hop ? hop : Math.abs(s) * 1.4, ls = o.hop ? 0 : s * 6.5, P = [], sk = o.skin || '#f7dcc0';
+  for (const sd of [-1, 1]) { const sw = ls * sd; P.push(E(4.4, 3.8, 7, [sd * 5, 3.4 + Math.max(0, -sw) * 0.3 + hop, 1 + sw], o.boot || '#1c2236')); }
+  P.push(Cy(o.skirt || 14.5, 9.8, 21, [0, 17.5 + bob, 0], o.robe1, { seg: 12, g: o.gloss }));
+  P.push(Cy(10.3, 10.3, 3.4, [0, 27.5 + bob, 0], o.sash, { seg: 12 })); P.push(Bx(3.2, 4, 1.4, [0, 27.5 + bob, 10.6], o.trim, { b: 2 }));
+  P.push(E(9.8, 8.4, 7.8, [0, 33.5 + bob, 0], o.robe2 || o.robe1, { g: o.gloss })); P.push(Cy(3.4, 3.8, 3, [0, 40.5 + bob, 0], sk));
+  const trimV = [[-4.2, 0], [4.2, 0]]; P.push(Bx(2.2, 12, 1.2, [-3.2, 34 + bob, 7.4], o.trim, { rot: [0, 0, 0.55], b: 2 })); P.push(Bx(2.2, 12, 1.2, [3.2, 34 + bob, 7.4], o.trim, { rot: [0, 0, -0.55], b: 2 }));
+  for (const sd of [-1, 1]) {
+    if (o.arms === 'forward') { P.push(E(4.2, 4.2, 9.5, [sd * 9, 33 + bob, 9.5], o.sleeve || o.robe2 || o.robe1)); P.push(E(3.2, 3.2, 3.6, [sd * 9, 33 + bob, 19.5], sk)); }
+    else { const sw = -ls * sd * 0.07, ay = 29 + bob; P.push(E(4.8, 9, 5, [sd * (12.5 + Math.sin(sw) * 2), ay - Math.cos(sw) * 1, Math.sin(sw) * 8], o.sleeve || o.robe2 || o.robe1, { rot: [sw, 0, sd * 0.2], g: o.gloss })); P.push(E(3, 3, 3, [sd * (14.5 + Math.sin(sw) * 3), ay - 9.5, Math.sin(sw) * 12], sk)); P.push(Cy(5.2, 5.6, 2, [sd * (14.2 + Math.sin(sw) * 3), ay - 8, Math.sin(sw) * 11], o.trim, { rot: [sw, 0, sd * 0.2] })); }
+  }
+  const hy = 47 + bob; P.push(E(11.2, 10.8, 10.4, [0, hy, 0], sk));
+  if (o.hairBack !== false) P.push(E(12, 11.2, 10.8, [0, hy + 1.2, -2.4], o.hair || '#161a22'));
+  if (o.bangs !== false) P.push(E(11.4, 5.2, 6.2, [0, hy + 7.2, 4.4], o.hair || '#161a22', { rot: [0.35, 0, 0] }));
+  for (const sd of [-1, 1]) {
+    if (o.eyes !== false) { P.push(E(2.5, 3.1, 1, [sd * 4.4, hy - 0.4, 9.8], '#ffffff', { e: 1, b: 3 })); P.push(E(1.8, 2.5, 1, [sd * 4.4, hy - 0.5, 10.1], o.iris || '#1a2c5a', { e: 1, b: 4 })); P.push(E(0.7, 0.7, 0.6, [sd * 4.0 - 0.3, hy + 0.7, 10.5], '#ffffff', { e: 1, b: 5 })); }
+    P.push(E(2.7, 1.6, 0.8, [sd * 7.2, hy - 4.2, 8.6], o.blush || '#f2a090', { e: 1, b: 2 }));
+  }
+  P.push(E(1.8, 0.8, 0.6, [0, hy - 6.2, 9.7], o.mouth || '#b0503a', { e: 1, b: 3 }));
+  if (o.hat === 'topknot') { P.push(E(4.8, 4.8, 4.8, [0, hy + 12.2, -1], o.hair || '#161a22')); P.push(Cy(3.4, 3.4, 3, [0, hy + 9.6, -1], '#e6c24a', { g: 1 })); P.push(Cy(0.9, 0.9, 17, [0, hy + 11.5, -1], '#e6c24a', { rot: [0, 0, Math.PI / 2 - 0.12], g: 1 })); P.push(E(1.7, 1.7, 1.7, [8, hy + 10.4, -1], '#6fe0b0', { g: 1 })); }
+  if (o.hat === 'official') { P.push(Cy(13.6, 13.6, 2, [0, hy + 6, 0], o.hatc)); P.push(Cy(11.6, 9.2, 11, [0, hy + 12.5, 0], o.hatc)); P.push(Cy(11.8, 11.8, 1.8, [0, hy + 9, 0], o.trim, { g: 1 })); P.push(E(2.6, 2.6, 2.6, [0, hy + 19.5, 0], '#d6231f', { g: 1 })); }
+  if (o.hat === 'tall') { P.push(Cy(15, 15, 1.8, [0, hy + 6, 0], o.hatc)); P.push(Bx(15, 28, 15, [0, hy + 20, 0], o.hatc)); for (let i = 0; i < 4; i++) P.push(Bx(10, 2.6, 0.8, [0, hy + 12 + i * 6, 7.8], o.mark, { e: 1, b: 3 })); }
+  if (o.hat === 'buns') for (const sd of [-1, 1]) { P.push(E(4.6, 4.6, 4.6, [sd * 10.5, hy + 7, -1], o.hair || '#161a22')); P.push(E(2, 2, 2, [sd * 10.5, hy + 9, 1], '#e8403a', { g: 1 })); }
+  if (o.talisman) { P.push(Bx(8.6, 20, 0.8, [0, hy + 1, 10.6], '#f3d85a', { e: 1, b: 6 })); for (let i = 0; i < 4; i++) P.push(Bx(5, 1, 0.5, [0, hy + 7 - i * 4.2, 11.1], '#c8322c', { e: 1, b: 7 })); }
+  if (o.back === 'sword') { P.push(Cy(1.8, 1.8, 38, [-5, 38 + bob, -9.5], '#2a2f3a', { rot: [0, 0, 0.55] })); P.push(Cy(2.6, 2.6, 3, [-1.5, 22 + bob, -9.5], '#e6c24a', { rot: [0, 0, 0.55], g: 1 })); P.push(Cy(1, 1, 8, [0.6, 19 + bob, -9.5], '#d9322c', { rot: [0, 0, 0.55] })); }
+  if (o.ribbon) for (const sd of [-1, 1]) P.push(Bx(2.2, 15, 1.2, [sd * 5.5, hy - 2, -11.5 - Math.abs(Math.sin(p * TAU)) * 1.5], o.ribbon, { rot: [-0.3 - Math.abs(Math.sin(p * TAU)) * 0.2, 0, sd * 0.12] }));
+  return P;
+}
+const PAL3 = [
+  { robe1: '#e8f0ff', robe2: '#f6f9ff', trim: '#2f6fb8', sash: '#c8322c', ribbon: '#d9322c' }, { robe1: '#f5dd8a', robe2: '#fff0b8', trim: '#8a2a8a', sash: '#6a2aa0', ribbon: '#8a2a8a' },
+  { robe1: '#e8805a', robe2: '#ffb090', trim: '#7a1c14', sash: '#2a2a2a', ribbon: '#2a2a2a' }, { robe1: '#2a3a5a', robe2: '#f5e6a0', trim: '#c8a020', sash: '#2a2a2a', ribbon: '#e6c24a' }, { robe1: '#a8e8b8', robe2: '#eaffea', trim: '#1f7a3a', sash: '#e8c050', ribbon: '#58b878' }];
+PAL3.forEach((pal, i) => { M3['hero' + i] = { sz: 96, yc: 31, rim: [120, 200, 255], glow: 'rgba(120,200,255,0.22)', build: (p) => human(Object.assign({ hat: 'topknot', back: 'sword', gloss: 1 }, pal), p) }; });
+M3.jiangshi = { sz: 100, yc: 33, sc: 0.68, rim: [255, 220, 120], build: (p) => human({ hop: 1, arms: 'forward', robe1: '#2f4f86', robe2: '#3a5f9a', sleeve: '#2f4f86', trim: '#d4a63a', sash: '#d4a63a', skin: '#a9cf9a', hat: 'official', hatc: '#1b2233', hair: '#1b2233', bangs: false, hairBack: false, talisman: 1, iris: '#d02020', mouth: '#4a6a40', blush: '#a9cf9a' }, p) };
+M3.paper = { sz: 96, yc: 31, sc: 0.66, rim: [255, 120, 100], build: (p) => human({ robe1: '#d63a32', robe2: '#e8504a', trim: '#f3cf5a', sash: '#f3cf5a', skin: '#fbf4e2', hat: 'buns', blush: '#ef4a3f', iris: '#111', mouth: '#d6231f', boot: '#f6efdc', hair: '#17110f' }, p) };
+
+// ===== 其余怪物 3D 模型 =====
+function tails3(P, n, fur, tip, p, base) {
+  for (let i = 0; i < n; i++) { const a = n === 1 ? 0.5 : (i - (n - 1) / 2) * (n > 3 ? 0.36 : 0.5) + Math.sin(p * TAU + i) * 0.08, b = n === 1 ? 0.8 : 0.55 + (i % 2) * 0.12, rot = [b, a, 0], c = rotP([0, 0, -(n > 3 ? 14 : 10)], rot);
+    P.push(E(4.2, 4.2, n > 3 ? 14 : 11, [base[0] + c[0], base[1] + c[1], base[2] + c[2]], fur, { rot, seg: 8, rings: 5 })); const t = rotP([0, 0, -(n > 3 ? 26 : 20)], rot); P.push(E(3.4, 3.4, 4.5, [base[0] + t[0], base[1] + t[1], base[2] + t[2]], tip, { rot, seg: 8, rings: 5 })); }
+}
+function fox3(p, o) {
+  const s = Math.sin(p * TAU), P = [], fur = o.fur || '#f08a2a', cream = '#fff4e6';
+  [[-1, 1], [1, -1], [-1, -1], [1, 1]].forEach((q, i) => { const sw = s * 4.5 * q[1]; P.push(Cy(2.4, 2, 8, [q[0] * 5.2, 4 + Math.max(0, sw) * 0.4, (i < 2 ? 6.5 : -6.5) + sw], i % 2 ? cream : fur)); });
+  P.push(E(8.6, 8, 12.5, [0, 12.5 + Math.abs(s) * 0.8, 0], fur)); P.push(E(5.4, 5, 5.5, [0, 10.5, 9.5], cream));
+  const hy = 19 + Math.abs(s) * 0.8; P.push(E(8.8, 7.8, 8.2, [0, hy, 11.5], fur)); P.push(E(3.6, 3, 4.4, [0, hy - 1.8, 18.6], cream, { seg: 8 })); P.push(E(1.3, 1.1, 1.1, [0, hy - 0.6, 22.8], '#1a1010', { e: 1, b: 3 }));
+  for (const sd of [-1, 1]) { P.push(Cy(4.2, 0.3, 10, [sd * 5.2, hy + 9, 10], fur, { rot: [0, 0, -sd * 0.2], seg: 6 })); P.push(Cy(2.4, 0.2, 7, [sd * 5.2, hy + 8, 11.2], '#ff9ab5', { rot: [0, 0, -sd * 0.2], seg: 6, b: 1 })); P.push(E(2, 2.5, 1, [sd * 4.6, hy + 1.2, 18.5], o.eye || '#ffe04a', { e: 1, b: 3 })); P.push(E(0.7, 2, 0.6, [sd * 4.6, hy + 1.2, 19.2], '#111', { e: 1, b: 4 })); }
+  P.push(E(1.5, 2.2, 0.7, [0, hy + 6, 19.3], o.mark || '#ff4fa0', { e: 1, b: 3 })); tails3(P, o.tails || 1, fur, o.tip || '#ffffff', p, [0, 14, -9]); return P;
+}
+M3.fox = { sz: 90, yc: 14, sc: 0.78, rim: [255, 200, 140], glow: 'rgba(200,100,255,0.16)', build: (p) => fox3(p, {}) };
+M3.bossF = { sz: 130, yc: 16, sc: 1.2, rim: [255, 200, 255], glow: 'rgba(255,140,220,0.2)', build: (p) => fox3(p, { tails: 9, fur: '#f4f0ff', mark: '#ff3a8a', eye: '#ff8aa0' }) };
+M3.wisp = { sz: 60, yc: 18, sc: 0.95, glow: 'rgba(60,240,190,0.5)', frames: 4, build: (p) => { const s = Math.sin(p * TAU), P = [E(10, 11, 10, [0, 14, 0], '#3ee8b8', { g: 1 }), E(6.5, 7, 6.5, [0, 14, 0], '#d8fff0', { e: 1, b: 1 }), Cy(8.5, 0.4, 20, [s * 1.5, 30, 0], '#3ee8b8', { rot: [0, 0, s * 0.2], seg: 8, g: 1 }), Cy(5, 0.3, 12, [-s * 2, 37, 0], '#d8fff0', { e: 1, seg: 8 })];
+  for (const sd of [-1, 1]) P.push(E(2, 3.2, 1, [sd * 3.8, 15.5, 9.3], '#06382f', { e: 1, b: 3 })); P.push(E(2.2, 1.1, 0.8, [0, 9, 9.4], '#06382f', { e: 1, b: 3 })); return P; } };
+M3.bat = { sz: 70, yc: 20, sc: 0.8, glow: 'rgba(170,90,255,0.3)', rim: [200, 140, 255], build: (p) => { const f = Math.sin(p * TAU) * 0.85 + 0.1, P = [E(6.5, 7.5, 6.5, [0, 20, 0], '#2b1646'), E(5, 5, 5, [0, 27, 3], '#2b1646')];
+  for (const sd of [-1, 1]) { P.push(E(15, 1.3, 8, [sd * 13 * Math.cos(f), 20 + 13 * Math.sin(f), -1], '#5b3490', { rot: [0, 0, sd * f] })); P.push(Cy(2.4, 0.2, 7, [sd * 3, 33, 2], '#2b1646', { seg: 5 })); P.push(E(1.3, 1.5, 0.8, [sd * 2.4, 27.5, 7.3], '#ff3030', { e: 1, b: 3 })); }
+  P.push(Bx(1, 2.5, 0.6, [-1.2, 23.5, 7.4], '#fff', { e: 1, b: 3 })); P.push(Bx(1, 2.5, 0.6, [1.2, 23.5, 7.4], '#fff', { e: 1, b: 3 })); return P; } };
+M3.lion = { sz: 90, yc: 16, sc: 0.8, rim: [200, 220, 210], build: (p) => { const s = Math.sin(p * TAU), P = [], st = '#a3afa9', dk = '#6f7d77';
+  for (const sd of [-1, 1]) P.push(E(5, 4, 6.5, [sd * 8, 3.5, 7 + s * sd * 2.5], '#7d8a84')); P.push(E(12.5, 10.5, 13, [0, 14, -3], st));
+  for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; P.push(E(5.6, 5.6, 5.6, [Math.cos(a) * 13, 24 + Math.sin(a) * 11, 6], i % 2 ? dk : '#84928b', { seg: 8, rings: 5 })); }
+  P.push(E(12, 11, 10, [0, 24, 8], st, { g: 0 })); P.push(Bx(11, 6, 6, [0, 20, 16], '#8f9c96')); P.push(Bx(6, 3.4, 3, [0, 24, 19.2], dk)); P.push(Bx(14, 3, 1.5, [0, 15.5, 17.2], '#262c2a', { b: 2 }));
+  for (const sd of [-1, 1]) { P.push(E(3, 3.4, 1.2, [sd * 5.6, 28, 16.6], '#ff4030', { e: 1, b: 3 })); P.push(Bx(8, 2.4, 2, [sd * 5.6, 31.5, 15.5], dk, { rot: [0, 0, -sd * 0.15], b: 1 })); P.push(Bx(1.6, 2.6, 1, [sd * 3, 14.6, 17.6], '#eef3ee', { e: 1, b: 3 })); }
+  P.push(E(5, 2.2, 3, [-5, 33, 8], '#4f9a5a', { e: 0 })); return P; } };
+function ox3(p, o) {
+  const P = human(Object.assign({ eyes: false, hairBack: false, bangs: false, blush: o.skin, mouth: '#222' }, o), p), hy = 47 + Math.abs(Math.sin(p * TAU)) * 1.4;
+  if (o.horse) { P.push(E(8.5, 12, 8.5, [0, hy - 5, 8], o.skin2)); for (let i = 0; i < 5; i++) P.push(Bx(3.6, 3.4, 5, [0, hy + 10 - i * 4.5, -4 - i * 0.6], '#c0392b', { rot: [-0.3, 0, 0] })); for (const sd of [-1, 1]) P.push(Cy(3.2, 0.3, 9, [sd * 6, hy + 13, 1], o.skin, { seg: 6 })); }
+  else { P.push(E(7, 5.6, 6, [0, hy - 3.4, 10], o.skin2)); P.push(E(2.4, 2.4, 0.7, [0, hy - 6.5, 15.6], '#e6c24a', { g: 1, b: 2 })); for (const sd of [-1, 1]) { P.push(Cy(3, 0.5, 14, [sd * 10.5, hy + 8, 1], '#efe6c8', { rot: [0, 0, -sd * 0.55], seg: 7 })); P.push(Cy(2, 0.3, 9, [sd * 16.4, hy + 16.5, 1], '#efe6c8', { rot: [0, 0, -sd * 0.12], seg: 7 })); P.push(E(5.4, 2.4, 3.2, [sd * 12.6, hy + 1, 0], o.skin, { rot: [0, 0, sd * 0.3] })); } }
+  for (const sd of [-1, 1]) { P.push(E(2.2, 2.6, 1, [sd * 5.4, hy + 1.6, 9.2], '#ff3a30', { e: 1, b: 3 })); P.push(Bx(1.4, 3.4, 1, [sd * 2.6, hy - 9.5, 11.2], '#fff', { e: 1, b: 3 })); }
+  P.push(Cy(1.1, 1.1, 54, [24, 27, 8], '#6b4a2a')); [-5, 0, 5].forEach((x) => P.push(Cy(0.9, 0.2, 11, [24 + x, 59, 8], '#e0c060', { seg: 5, g: 1 }))); P.push(Bx(11, 1.6, 1.6, [24, 54, 8], '#e0c060')); return P;
+}
+M3.ox = { sz: 110, yc: 33, sc: 0.82, rim: [140, 190, 255], build: (p) => ox3(p, { robe1: '#2a3550', robe2: '#34425f', trim: '#d4a63a', sash: '#8a1f1f', skin: '#3d5a8a', skin2: '#6d8fc0' }) };
+M3.horse = { sz: 110, yc: 33, sc: 0.82, rim: [255, 190, 150], build: (p) => ox3(p, { horse: 1, robe1: '#4a2a2a', robe2: '#5e3434', trim: '#d4a63a', sash: '#d4a63a', skin: '#8a5a44', skin2: '#a87a60' }) };
+const wuch = (white) => (p) => { const P = human({ hat: 'tall', hatc: white ? '#f2f2f8' : '#16161e', mark: white ? '#c8322c' : '#e8e8f0', robe1: white ? '#f2f2f8' : '#1a1a24', robe2: white ? '#e8e8f2' : '#24242e', trim: white ? '#8a8aa0' : '#6a6a86', sash: '#c8322c', skin: white ? '#e8e4f0' : '#6a6a86', hair: '#111', blush: white ? '#e8e4f0' : '#6a6a86', iris: '#111', mouth: '#111' }, p), hy = 47 + Math.abs(Math.sin(p * TAU)) * 1.4;
+  P.push(Bx(1.8, 10, 0.8, [0, hy - 11, 10.6], '#d6231f', { e: 1, b: 4 })); P.push(Cy(1.1, 1.1, 54, [24, 27, 8], '#6b4a2a')); P.push(Bx(8, 8, 1.4, [24, 55, 8], white ? '#14141c' : '#e8e8f0')); return P; };
+M3.bai = { sz: 120, yc: 36, sc: 0.78, rim: [220, 220, 255], glow: 'rgba(220,220,255,0.18)', build: wuch(true) }; M3.hei = { sz: 120, yc: 36, sc: 0.78, rim: [140, 140, 200], glow: 'rgba(90,90,140,0.25)', build: wuch(false) };
+
+// ===== 妖王 3D 模型 =====
+M3.bossZ = { sz: 110, yc: 34, sc: 1.35, rim: [255, 200, 90], glow: 'rgba(255,200,60,0.16)', build: (p) => human({ hop: 1, arms: 'forward', robe1: '#6a2a8a', robe2: '#7a3a9a', sleeve: '#5a2078', trim: '#ffd54a', sash: '#ffd54a', skin: '#c8e0b0', hat: 'official', hatc: '#2a1030', hair: '#2a1030', bangs: false, hairBack: false, talisman: 1, iris: '#ff2020', mouth: '#4a6a40', blush: '#c8e0b0', gloss: 1 }, p) };
+M3.bossW = { sz: 120, yc: 34, sc: 1.2, rim: [200, 255, 210], glow: 'rgba(120,255,140,0.2)', build: (p) => { const P = human({ robe1: '#e8dff0', robe2: '#f6eef2', trim: '#7a5a90', sash: '#9a80b0', skin: '#ece6d0', hair: '#0e0e16', eyes: false, bangs: false, blush: '#ece6d0', mouth: '#2a2a2a', hat: 'none', gloss: 1 }, p), hy = 47 + Math.abs(Math.sin(p * TAU)) * 1.4;
+  P.push(E(15, 30, 7, [0, 34, -10], '#0e0e16', { rot: [0.06, 0, 0] })); P.push(E(12, 7, 8, [0, hy + 8, 3], '#0e0e16'));
+  for (const sd of [-1, 1]) { P.push(E(3.2, 3.8, 1.2, [sd * 4.4, hy + 0.5, 9.6], '#10140e', { e: 1, b: 3 })); P.push(E(1.7, 2, 1, [sd * 4.4, hy + 0.5, 10.2], '#a8ffb0', { e: 1, b: 4 })); P.push(Cy(0.8, 0.1, 8, [sd * 15.5, 18, 6], '#ece6d0', { rot: [1.2, 0, 0], seg: 5 })); P.push(Cy(0.8, 0.1, 8, [sd * 13.5, 18, 7], '#ece6d0', { rot: [1.2, 0, 0], seg: 5 })); }
+  P.push(Bx(2, 2.4, 1, [0, hy - 2.4, 10.4], '#2a2a2a', { e: 1, b: 3 })); for (let i = -2; i <= 2; i++) P.push(Bx(1, 3, 0.8, [i * 1.6, hy - 6, 10], '#2a2a2a', { e: 1, b: 3 })); P.push(E(3, 3, 1.4, [8.5, hy + 5.5, 9.5], '#d6231f', { e: 1, b: 4 })); return P; } };
+M3.bossN = { sz: 130, yc: 36, sc: 1.4, rim: [255, 150, 90], glow: 'rgba(255,110,40,0.22)', build: (p) => { const P = ox3(p, { robe1: '#8a1f1f', robe2: '#a02828', trim: '#ffd54a', sash: '#ffd54a', skin: '#3a2a6a', skin2: '#5a4a8a', gloss: 1 }), hy = 47 + Math.abs(Math.sin(p * TAU)) * 1.4; for (let i = -2; i <= 2; i++) P.push(Cy(2.4, 0.3, 8 - Math.abs(i), [i * 4.5, hy + 13, 0], '#ffd54a', { g: 1, seg: 6 })); return P; } };
+M3.bossD = { sz: 176, yc: 22, sc: 1.02, rim: [200, 245, 255], glow: 'rgba(120,230,255,0.22)', build: (p) => { const s = Math.sin(p * TAU), P = [];
+  for (let i = 0; i < 6; i++) { const r = 15 - i * 1.4; P.push(E(r, r, r, [Math.sin(i * 0.9 + p * TAU) * 6, 15 + Math.sin(i * 0.7 + p * TAU) * 3, -16 - i * 13], i % 2 ? '#5fb8e0' : '#8fd8f8', { g: 1, seg: 10, rings: 6 })); }
+  for (let i = 0; i < 9; i++) { const a = -0.2 + i / 8 * (Math.PI + 0.4); P.push(Cy(5, 0.3, 15, [Math.cos(a) * 21, 26 + Math.sin(a) * 15, -4], i % 2 ? '#bff4ff' : '#6ac8f0', { rot: [0, 0, a - Math.PI / 2], seg: 6 })); }
+  P.push(E(20, 17, 19, [0, 24 + s, 4], '#7fd8f0', { g: 1 })); P.push(E(10.5, 7, 10, [0, 19 + s, 21], '#a8ecff', { g: 1 })); P.push(Bx(15, 2.2, 2, [0, 15 + s, 28.5], '#10243a', { e: 1, b: 3 }));
+  for (const sd of [-1, 1]) { P.push(E(4, 3.4, 1.3, [sd * 10.5, 29 + s, 20], '#ffe070', { e: 1, b: 3 })); P.push(E(0.8, 3.2, 1, [sd * 10.5, 29 + s, 20.6], '#000', { e: 1, b: 4 })); P.push(E(1.6, 1.4, 1, [sd * 3.2, 21 + s, 30.5], '#134060', { e: 1, b: 3 })); P.push(Cy(3.2, 0.4, 22, [sd * 12, 44 + s, 0], '#dff8ff', { rot: [0, 0, -sd * 0.5], seg: 6, g: 1 })); P.push(Cy(1.8, 0.3, 11, [sd * 20, 47 + s, 0], '#dff8ff', { rot: [0, 0, -sd * 1.0], seg: 6 })); P.push(Cy(0.8, 0.3, 30, [sd * 14, 17 + s, 26], '#8fe8ff', { rot: [1.35, 0, sd * 0.5 + Math.sin(p * TAU) * 0.1], seg: 5 })); P.push(Cy(1.4, 0.1, 6, [sd * 6, 13.6 + s, 28.5], '#fff', { rot: [Math.PI, 0, 0], seg: 5, b: 2 })); }
+  P.push(E(5, 5, 5, [0, 8, 34], '#ffffff', { e: 1, b: 2 })); return P; } };
+M3.bossT = { sz: 140, yc: 34, sc: 1.2, rim: [200, 255, 200], glow: 'rgba(100,255,120,0.16)', build: (p) => { const s = Math.sin(p * TAU), P = [Cy(17, 22, 44, [0, 22, 0], '#6b4a2e', { seg: 9 })];
+  for (let i = 0; i < 6; i++) P.push(Bx(4, 40, 3, [Math.cos(i * 1.05) * 17.5, 22, Math.sin(i * 1.05) * 17.5], '#4a3220', { rot: [0, -i * 1.05, 0] })); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; P.push(Cy(6, 0.5, 18, [Math.cos(a) * 22, 4, Math.sin(a) * 22], '#4a3220', { rot: [Math.sin(a) * 1.0, 0, -Math.cos(a) * 1.0], seg: 5 })); }
+  for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; P.push(E(16, 14, 16, [Math.cos(a) * 17, 60 + Math.sin(i * 2) * 4 + s * 0.8, Math.sin(a) * 17], i % 2 ? '#1f6a3a' : '#2f8a52', { seg: 9, rings: 6 })); } P.push(E(20, 15, 20, [0, 68 + s, 0], '#3a9a5c', { seg: 10, rings: 6 }));
+  for (const sd of [-1, 1]) { P.push(Cy(4.4, 3, 30, [sd * 24, 38 + s * 2, 4], '#5b3a22', { rot: [0, 0, sd * 1.15 + s * 0.1], seg: 6 })); P.push(E(8, 5, 8, [sd * 36, 52 + s * 2, 4], '#2f8a52', { seg: 8, rings: 5 })); P.push(E(3.8, 5, 1.6, [sd * 7.5, 38, 17], '#6bff7a', { e: 1, b: 3 })); P.push(Bx(1.6, 22, 1, [sd * 12 + sd * 6, 52, 15], '#d6231f', { e: 1, b: 2, rot: [0, 0, sd * 0.05] })); }
+  P.push(Bx(14, 5, 2, [0, 28, 17.5], '#1a0d06', { e: 1, b: 3 })); for (let i = -2; i <= 2; i++) P.push(Cy(1.4, 0.1, 4, [i * 2.8, 30.5, 18], '#e8d8b0', { rot: [Math.PI, 0, 0], seg: 4, b: 4 })); return P; } };
+M3.bossB = { sz: 150, yc: 26, sc: 1.2, rim: [255, 200, 120], glow: 'rgba(255,90,60,0.22)', build: (p) => { const s = Math.sin(p * TAU), br = 1 + s * 0.02, P = [E(26, 16, 22, [0, 13, -16], '#256a5a', { g: 1 })];
+  for (const sd of [-1, 1]) { P.push(E(7, 5, 10, [sd * 15, 5, 8 + s * sd * 2], '#2f7a6a')); P.push(E(7, 5, 10, [sd * 15, 5, -26 - s * sd * 2], '#2f7a6a')); }
+  P.push(E(25 * br, 20 * br, 19, [0, 28, 0], '#2f8a78', { g: 1 })); P.push(Bx(24, 6, 6, [0, 20, 15], '#1c5a4c')); P.push(Bx(34, 6, 4, [0, 14.5, 16], '#4a0d0d', { e: 1, b: 3 }));
+  for (const sd of [-1, 1]) { P.push(Bx(20, 5, 6, [sd * 11.5, 38, 13], '#10332d', { rot: [0, 0, sd * 0.35], b: 1 })); P.push(E(7, 7, 2, [sd * 11.5, 31, 17.2], '#fff7d0', { e: 1, b: 3 })); P.push(E(4, 4, 1.2, [sd * 11.5, 31, 18.4], '#e0261c', { e: 1, b: 4 })); P.push(E(1.6, 1.6, 1, [sd * 11.5, 31, 19.2], '#000', { e: 1, b: 5 }));
+    P.push(Cy(6, 0.6, 28, [sd * 17, 49, 0], '#d4a63a', { rot: [0, 0, -sd * 0.6], seg: 7, g: 1 })); P.push(Cy(3, 0.4, 14, [sd * 27, 59, 0], '#d4a63a', { rot: [0, 0, -sd * 0.9], seg: 7, g: 1 })); P.push(Cy(2.4, 0.2, 10, [sd * 11, 11.5, 17.5], '#fff3d0', { rot: [Math.PI, 0, 0], seg: 5, b: 4 }));
+    for (let i = 0; i < 4; i++) P.push(Bx(5, 1, 1, [sd * (22 + (i % 2) * 1.5), 22 + i * 3, 11], '#e6be50', { e: 1, b: 2, rot: [0, 0, i * 0.5] })); }
+  P.push(E(8, 5.6, 5, [0, 22.5, 19], '#10332d', { e: 0, b: 2 })); P.push(Cy(2.4, 0.2, 10, [0, 11, 18], '#fff3d0', { rot: [Math.PI, 0, 0], seg: 5, b: 4 })); return P; } };
+
+// ===== 精灵预热：空闲时逐帧渲染，避免首次出现时卡顿 =====
+const warmQ = [];
+function queueWarm(name) { const m = M3[name]; if (!m) return; for (let f = 0; f < (m.frames || 4); f++) for (let d = 0; d < 8; d++) warmQ.push([name, d, f]); }
+function warmFront(name) { const m = M3[name]; if (!m) return; const q = []; for (let f = 0; f < (m.frames || 4); f++) for (let d = 0; d < 8; d++) q.push([name, d, f]); warmQ.unshift.apply(warmQ, q); }
+function warmStep() { const w = warmQ.shift(); if (w) spr3(w[0], w[1], w[2]); }
+['hero0', 'wisp', 'bat', 'jiangshi', 'paper', 'fox', 'lion', 'ox', 'bai', 'horse', 'hei'].forEach(queueWarm);
